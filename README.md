@@ -1,0 +1,32 @@
+# Bonsai 🌳
+
+Agent-native workflow toolkit for coding agents. Skills, slash commands, subagents
+and AGENTS.md are the interface; workflow knowledge lives inline in the codebase,
+not in external spec trees.
+
+> A bonsai is shaped by pruning what's already there — not by wiring it onto a
+> frame.
+
+## Status
+
+Early scaffold. Go CLI + agent assets to come.
+
+## Install
+
+```sh
+go install github.com/SutraHsing/bonsai/cmd/bonsai@latest
+```
+
+## Philosophy
+
+1. **The codebase is the spec.** No parallel doc tree to keep in sync: code that
+   reads as documentation, native comments carrying the why, and the AGENTS.md /
+   CLAUDE.md files coding agents already read as the agent-facing layer. Nothing
+   extra to maintain — so nothing drifts or rots.
+2. **Agent-native mechanisms first** — skills, commands, subagents, AGENTS.md:
+   the portable common denominator across coding agents, not tool-specific
+   plumbing.
+3. **Hooks as seasoning, not structure** — used sparingly and kept debuggable;
+   never the backbone of the workflow.
+4. **One Go binary** — CLI and hooks alike ship as one fast, static,
+   dependency-light binary. No runtime to install, no script sprawl.
