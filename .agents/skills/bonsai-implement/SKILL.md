@@ -7,8 +7,8 @@ Phase 2. The main session orchestrates and stays out of the code; the subagent w
 
 ## Steps
 
-1. **Assemble the dispatch.** Read the task docs — `prd.md`, `design.md` if present, `implement.md` — and every file named by an inline ref in them, in full.
+1. **Assemble the dispatch.** The task directory path plus orchestration notes (blockers, cautions) — no file contents; the agent reads the docs and their refs itself.
 
-2. **Dispatch the `bonsai-implement` agent** with the assembled context inlined in the prompt, plus the task directory path. The agent works the checklist in order and stops at the first item it cannot complete.
+2. **Dispatch the `bonsai-implement` agent** with the pointer dispatch. The agent works the checklist in order and stops at the first item it cannot complete.
 
-3. **Handle the return.** Blocked item → resolve with the user: a requirements gap goes back to bonsai-plan; a code-level obstacle stays here, answered in a redispatch. Checklist complete → set `"status": "reviewing"` and continue with the bonsai-review skill.
+3. **Handle the return.** Blocked item → resolve with the user: a requirements gap goes back to bonsai-plan; a code-level obstacle stays here, answered in a redispatch. Checklist complete → propose a commit with a recommended message (commit on confirmation, skip on refusal), then set `"status": "reviewing"` and continue with the bonsai-review skill.

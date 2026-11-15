@@ -7,8 +7,6 @@ Phase 4. Land the work and leave a trail.
 
 ## Steps
 
-1. **Propose the commit plan**: grouped commits with messages — working changes first, then `chore(task): archive <slug>`. Present the plan for one user confirmation.
+1. **Close out the working tree.** If changes remain uncommitted — besides the task directory, which waits for the archive — propose one closing commit with a recommended message (commit on confirmation, skip on refusal).
 
-2. **Commit on approval.**
-
-3. **Archive.** Set `"status": "finished"` and `"finishedAt"` in `task.json`, then move the task directory to `.bonsai/tasks/archive/{YYYY-MM}/` and commit the move.
+2. **Archive.** Set `"status": "finished"` and `"finishedAt"` in `task.json`, move the task directory to `.bonsai/tasks/archive/{YYYY-MM}/`, and commit the move — `chore(task): archive <slug>` — bringing the task docs into the repo with this single commit.
