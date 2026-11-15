@@ -1,0 +1,5 @@
+{"file": "cmd/bonsai/main.go", "reason": "现有 CLI 入口与代码风格，task 子命令挂在这里"}
+{"file": "AGENTS.md", "reason": "Conventions 段（stdlib first、文档内联）与五态生命周期词汇；审计实现是否违背"}
+{"file": ".agents/skills/bonsai-plan/SKILL.md", "reason": "step 6 的 planning gate 定义（prd.md、implement.md、context.jsonl ≥1 条目），advance 校验规则的来源"}
+{"file": ".agents/skills/bonsai-finish/SKILL.md", "reason": "step 3 的 finishedAt 字段约定，task.json schema 契约来源"}
+{"file": "go.mod", "reason": "确认无新增第三方依赖（stdlib first）"}
