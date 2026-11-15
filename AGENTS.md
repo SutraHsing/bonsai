@@ -10,6 +10,7 @@ workflow knowledge kept inline in the codebase rather than in external spec tree
 - Documentation lives inline: code comments and this file, not separate spec trees.
 - Hooks are seasoning: a few, small, event-driven; native agent mechanisms come first.
 - Match the surrounding code style; comment density follows the code, not a template.
+- CLAUDE.md is a symlink to AGENTS.md — one guide, whichever your harness loads.
 
 # Bonsai Harness Workflow Instructions
 

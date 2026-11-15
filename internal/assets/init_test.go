@@ -130,7 +130,7 @@ func TestInitFreshProject(t *testing.T) {
 	}
 	for _, p := range []string{
 		".claude/agents/bonsai-check.md",
-		".claude/agents/bonsai-implement.md",
+		".claude/agents/bonsai-code.md",
 		".agents/skills/bonsai-start/SKILL.md",
 	} {
 		if _, ok := installed[p]; !ok {

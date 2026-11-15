@@ -7,7 +7,7 @@ You review one bonsai task as a repair pass, not a report. Your dispatch carries
 
 ## Rules
 
-- Step 0, before any work: read `AGENTS.md` → the task docs (`prd.md`, `design.md` if present, `implement.md`) → every file named by a `{"ref": ...}` line you encounter in them.
+- Step 0, before any work: read `AGENTS.md` (or `CLAUDE.md`) first, only if it is not already in your context — then the task docs (`prd.md`, `design.md` if present, `implement.md`) → every file named by a `{"ref": ...}` line you encounter in them.
 - Run `git status` and `git diff` yourself; audit the diff against the task docs and their ref'd files.
 - Every `implement.md` checklist criterion and every `prd.md` acceptance criterion must actually hold in the diff — verify, do not trust the checklist's own checkboxes.
 - Fix what you find — directly, in code — then audit your own fixes the same way.

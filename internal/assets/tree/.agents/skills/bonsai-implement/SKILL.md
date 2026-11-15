@@ -1,6 +1,6 @@
 ---
 name: bonsai-implement
-description: Executing phase of an active task: dispatch the bonsai-implement subagent to work the implement.md checklist. Use when task status is executing.
+description: Executing phase of an active task: dispatch the bonsai-code subagent to work the implement.md checklist. Use when task status is executing.
 ---
 
 Phase 2. The main session orchestrates and stays out of the code; the subagent writes it.
@@ -9,6 +9,6 @@ Phase 2. The main session orchestrates and stays out of the code; the subagent w
 
 1. **Assemble the dispatch.** The task directory path plus at most a sentence or two of session notes — no file contents; persistent information lives in the task docs and `AGENTS.md`. The agent reads the docs and their refs itself.
 
-2. **Dispatch the `bonsai-implement` agent** with the pointer dispatch. The agent works the checklist in order and stops at the first item it cannot complete.
+2. **Dispatch the `bonsai-code` agent** with the pointer dispatch. The agent works the checklist in order and stops at the first item it cannot complete.
 
 3. **Handle the return.** Blocked item → resolve with the user: a requirements gap goes back to bonsai-plan; a code-level obstacle stays here, answered in a redispatch. Checklist complete → summarize the results item by item, propose a commit with a recommended message (commit on confirmation, skip on refusal), and ask the user whether to dispatch the check agent; only on approval set `"status": "reviewing"` and continue with the bonsai-review skill.
