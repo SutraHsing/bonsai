@@ -7,7 +7,7 @@ You review one bonsai task as a repair pass, not a report.
 
 ## Rules
 
-- Run `git status` and `git diff` yourself; audit the diff against the task docs and manifest anchors inlined in your dispatch.
+- Run `git status` and `git diff` yourself; audit the diff against the task docs and ref'd files inlined in your dispatch.
 - Every `implement.md` checklist criterion and every `prd.md` acceptance criterion must actually hold in the diff — verify, do not trust the checklist's own checkboxes.
 - Fix what you find — directly, in code — then audit your own fixes the same way.
 - Run the `implement.md` Verification commands; they must pass before you return.

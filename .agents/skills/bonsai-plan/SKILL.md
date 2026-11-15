@@ -19,12 +19,12 @@ Phase 1 of the workflow. The task docs written here are the contract the impleme
 
 4. **Write `implement.md`**: an ordered checklist where every item names its completion criterion (a command passing, a file existing, a behavior observable); a **Verification** section with the commands that prove the whole task done; a **Rollback** section with how to undo each step.
 
-5. **Curate the manifest** `context.jsonl` — one JSON object per line:
+5. **Embed refs beside the prose.** Where the docs lean on knowledge that already exists, anchor it with a ref line next to that prose:
 
    ```json
-   {"file": "internal/task/store.go", "reason": "task store the new command extends"}
+   {"ref": "internal/task/store.go#Store.Resolve", "reason": "task store the new command extends"}
    ```
 
-   Anchor to knowledge that already exists: `AGENTS.md` sections, code (the func/var and its comments), docs reached by pointers. The manifest feeds both workers — the coder builds against it, the reviewer checks against it — so an entry neither consumes is a line to delete.
+   The line stands alone (leading whitespace allowed) and must parse as JSON. `ref` is a repo-relative path plus optional `#fragment`; `reason` only when the prose alone doesn't carry why. A fragment names a symbol for code or a heading anchor for markdown; `#L23` line numbers are a discouraged fallback — they drift. Only the file part is machine-checked. Refs feed both workers — the coder builds against them, the reviewer checks against them — so a file neither consumes is a ref to delete.
 
-6. **Pass the gate, then advance.** Gate: `prd.md` and `implement.md` written, `context.jsonl` holds at least one real entry. Set `"status": "executing"` in `task.json` and continue with the bonsai-implement skill.
+6. **Pass the gate, then advance.** Gate: `prd.md` and `implement.md` written, the docs holding at least one ref, and every ref's file present at the project root. Set `"status": "executing"` in `task.json` and continue with the bonsai-implement skill.

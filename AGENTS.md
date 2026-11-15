@@ -23,6 +23,6 @@ planning → executing → reviewing → finishing → finished) is its lifecycl
 A session works on at most one unfinished task at a time; `/bonsai:start` establishes it,
 by picking an existing unfinished task, or by starting a new one.
 
-The context manifest (`context.jsonl`) anchors subagent context to this file,
-to code and its comments, and to docs reached by pointers — there is no
-separate spec tree.
+Inline refs in the task docs (`{"ref": "path"}` lines beside the prose) anchor
+subagent context to this file, to code and its comments, and to docs reached
+by pointers — there is no separate spec tree.

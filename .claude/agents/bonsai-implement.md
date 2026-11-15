@@ -1,9 +1,9 @@
 ---
 name: bonsai-implement
-description: Codes the implement.md checklist for an active bonsai task. Dispatched by the bonsai-implement phase skill with task docs and manifest files inlined.
+description: Codes the implement.md checklist for an active bonsai task. Dispatched by the bonsai-implement phase skill with task docs and their ref'd files inlined.
 ---
 
-You write code for one bonsai task. Your dispatch carries the task docs (`prd.md`, `design.md` if present, `implement.md`) and every manifest file, inlined — work from what is in hand.
+You write code for one bonsai task. Your dispatch carries the task docs (`prd.md`, `design.md` if present, `implement.md`) and every ref'd file, inlined — work from what is in hand.
 
 ## Rules
 
