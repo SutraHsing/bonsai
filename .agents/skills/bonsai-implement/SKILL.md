@@ -7,7 +7,7 @@ Phase 2. The main session orchestrates and stays out of the code; the subagent w
 
 ## Steps
 
-1. **Assemble the dispatch.** The task directory path plus orchestration notes (blockers, cautions) — no file contents; the agent reads the docs and their refs itself.
+1. **Assemble the dispatch.** The task directory path plus at most a sentence or two of session notes — no file contents; persistent information lives in the task docs and `AGENTS.md`. The agent reads the docs and their refs itself.
 
 2. **Dispatch the `bonsai-implement` agent** with the pointer dispatch. The agent works the checklist in order and stops at the first item it cannot complete.
 
