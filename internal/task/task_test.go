@@ -10,9 +10,20 @@ import (
 
 func newTestStore(t *testing.T) *Store {
 	t.Helper()
-	s := NewStore(t.TempDir())
+	root := t.TempDir()
+	s := NewStore(root)
 	if err := os.MkdirAll(s.tasksDir, 0o755); err != nil {
 		t.Fatal(err)
+	}
+	// gateFiles refs point into the store root; make the targets real.
+	for _, p := range []string{"docs/anchor.md", "internal/task/task.go"} {
+		full := filepath.Join(root, p)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte("anchor\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return s
 }
@@ -33,11 +44,11 @@ func addTask(t *testing.T, s *Store, name, status string, files map[string]strin
 	}
 }
 
-// gateFiles satisfies the planning→executing gate.
+// gateFiles satisfies the planning→executing gate: prd and implement each
+// hold an inline ref whose file part exists in the store root.
 var gateFiles = map[string]string{
-	"prd.md":        "# PRD",
-	"implement.md":  "# Implement",
-	"context.jsonl": "{\"path\":\"AGENTS.md\"}\n",
+	"prd.md":       "# PRD\n{\"ref\": \"docs/anchor.md\"}\n",
+	"implement.md": "# Implement\n{\"ref\": \"internal/task/task.go\", \"reason\": \"status constants\"}\n",
 }
 
 func TestAdvanceLifecycle(t *testing.T) {
@@ -104,28 +115,34 @@ func TestPlanningGate(t *testing.T) {
 	}{
 		{
 			"missing prd.md",
-			map[string]string{"implement.md": "x", "context.jsonl": "{\"path\":\"x\"}\n"},
+			map[string]string{"implement.md": "{\"ref\": \"docs/anchor.md\"}\n"},
 			"prd.md",
 		},
 		{
 			"missing implement.md",
-			map[string]string{"prd.md": "x", "context.jsonl": "{\"path\":\"x\"}\n"},
+			map[string]string{"prd.md": "{\"ref\": \"docs/anchor.md\"}\n"},
 			"implement.md",
 		},
 		{
-			"missing context.jsonl",
-			map[string]string{"prd.md": "x", "implement.md": "x"},
-			"context.jsonl",
+			"no refs in the docs",
+			map[string]string{"prd.md": "# PRD\n", "implement.md": "# Implement\n"},
+			"no refs",
 		},
 		{
-			"empty context.jsonl",
-			map[string]string{"prd.md": "x", "implement.md": "x", "context.jsonl": "\n"},
-			"context.jsonl",
+			"ref path missing from the root",
+			map[string]string{
+				"prd.md":       "{\"ref\": \"docs/anchor.md\"}\n",
+				"implement.md": "{\"ref\": \"docs/gone.md\"}\n",
+			},
+			"missing ref path docs/gone.md",
 		},
 		{
-			"invalid json in context.jsonl",
-			map[string]string{"prd.md": "x", "implement.md": "x", "context.jsonl": "{\"path\":\"x\"}\nnot json\n"},
-			"context.jsonl:2",
+			"malformed ref line",
+			map[string]string{
+				"prd.md":       "{\"ref\": \"docs/anchor.md\"\n",
+				"implement.md": "{\"ref\": \"docs/anchor.md\"}\n",
+			},
+			"prd.md:1",
 		},
 		{
 			"gates satisfied",

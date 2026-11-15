@@ -39,12 +39,13 @@ type Entry struct {
 // .bonsai/tasks/. Every write goes through Save so the file format stays
 // canonical (compact json.Marshal output).
 type Store struct {
+	root     string
 	tasksDir string
 }
 
 // NewStore returns a Store for the project at root.
 func NewStore(root string) *Store {
-	return &Store{tasksDir: filepath.Join(root, ".bonsai", "tasks")}
+	return &Store{root: root, tasksDir: filepath.Join(root, ".bonsai", "tasks")}
 }
 
 func (s *Store) dir(name string) string  { return filepath.Join(s.tasksDir, name) }

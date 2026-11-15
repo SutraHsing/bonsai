@@ -2,6 +2,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -29,6 +30,7 @@ commands:
   list                  list unfinished tasks
   status [task]         print a task's status and title
   advance [task]        move a task to its next status
+  refs [task]           print the task docs' inline refs as JSONL
 
 A task argument is the full directory name or its unique slug (the name
 without the MM-DD- prefix); without one, the single unfinished task is used.`
@@ -72,6 +74,8 @@ func runTask(args []string) error {
 		return runStatus(rest)
 	case "advance":
 		return runAdvance(rest)
+	case "refs":
+		return runRefs(rest)
 	default:
 		return fmt.Errorf("unknown task command %q\n\n%s", cmd, taskUsage)
 	}
@@ -198,5 +202,35 @@ func runAdvance(args []string) error {
 		return err
 	}
 	fmt.Printf("%s -> %s\n", name, t.Status)
+	return nil
+}
+
+func runRefs(args []string) error {
+	fs := taskFlagSet("task refs", "usage: bonsai task refs [task]")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	arg, err := taskArg(fs)
+	if err != nil {
+		return err
+	}
+	s, err := openStore()
+	if err != nil {
+		return err
+	}
+	name, err := s.Resolve(arg)
+	if err != nil {
+		return err
+	}
+	refs, err := s.Refs(name)
+	if err != nil {
+		return err
+	}
+	enc := json.NewEncoder(os.Stdout)
+	for _, r := range refs {
+		if err := enc.Encode(r); err != nil {
+			return err
+		}
+	}
 	return nil
 }
