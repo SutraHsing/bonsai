@@ -27,7 +27,7 @@ func captureStdout(t *testing.T, f func() error) (string, error) {
 }
 
 // TestRunInitOutput covers AC 8: the summary names the manifest and the
-// output ends with the session-restart /bonsai:start hint.
+// output ends with the session-restart /bonsai-start hint.
 func TestRunInitOutput(t *testing.T) {
 	t.Chdir(t.TempDir())
 
@@ -43,8 +43,8 @@ func TestRunInitOutput(t *testing.T) {
 	}
 	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	last := lines[len(lines)-1]
-	if !strings.Contains(strings.ToLower(last), "restart") || !strings.Contains(last, "/bonsai:start") {
-		t.Errorf("last line %q should be the restart + /bonsai:start hint", last)
+	if !strings.Contains(strings.ToLower(last), "restart") || !strings.Contains(last, "/bonsai-start") {
+		t.Errorf("last line %q should be the restart + /bonsai-start hint", last)
 	}
 }
 

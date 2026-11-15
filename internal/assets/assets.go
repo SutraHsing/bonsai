@@ -32,11 +32,10 @@ var harness string
 var SyncedDirs = []string{
 	".agents/skills",
 	".claude/agents",
-	".claude/commands",
 }
 
 // FS returns the embedded assets keyed by target-project-relative paths
-// (.agents/skills/..., .claude/agents/..., .claude/commands/...).
+// (.agents/skills/..., .claude/agents/...).
 func FS() fs.FS {
 	sub, err := fs.Sub(tree, "tree")
 	if err != nil {

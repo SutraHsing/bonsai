@@ -8,13 +8,14 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/SutraHsing/bonsai/internal/task"
 )
 
 // wantSkills is the shipped skill set, pinned by the PRD.
-var wantSkills = []string{"bonsai-finish", "bonsai-implement", "bonsai-plan", "bonsai-review", "writing-for-agents"}
+var wantSkills = []string{"bonsai-finish", "bonsai-implement", "bonsai-plan", "bonsai-review", "bonsai-start", "writing-for-agents"}
 
 func readManifest(t *testing.T, dir string) manifest {
 	t.Helper()
@@ -121,13 +122,24 @@ func TestInitFreshProject(t *testing.T) {
 			t.Errorf("%s missing from the manifest or differing from the embedded copy", f.Path)
 		}
 	}
+	// 10 files: 8 under .agents/skills (five phase/entry skills plus the
+	// writing-for-agents trio), 2 under .claude/agents. The start command
+	// is gone; the bonsai-start skill is its replacement.
+	if len(m.Files) != 10 {
+		t.Errorf("manifest lists %d files, want 10", len(m.Files))
+	}
 	for _, p := range []string{
 		".claude/agents/bonsai-check.md",
 		".claude/agents/bonsai-implement.md",
-		".claude/commands/bonsai/start.md",
+		".agents/skills/bonsai-start/SKILL.md",
 	} {
 		if _, ok := installed[p]; !ok {
 			t.Errorf("manifest missing %s", p)
+		}
+	}
+	for p := range installed {
+		if strings.HasPrefix(p, ".claude/commands/") {
+			t.Errorf("manifest lists %s; commands retired with the bonsai-start skill", p)
 		}
 	}
 

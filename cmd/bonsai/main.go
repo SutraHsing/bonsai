@@ -95,7 +95,7 @@ func runInit(args []string) error {
 		fmt.Println("CLAUDE.md -> AGENTS.md")
 	}
 	fmt.Printf("manifest: %s (version %s)\n", filepath.Join(".bonsai", "assets.json"), version)
-	fmt.Println("\nRestart the session, then run /bonsai:start")
+	fmt.Println("\nRestart the session, then run /bonsai-start")
 	return nil
 }
 
