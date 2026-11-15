@@ -4,16 +4,25 @@ Bonsai is an agent-native workflow toolkit (Go CLI + agent assets). It is shaped
 light intervention: skills / commands / subagents / AGENTS.md as the interface, and
 workflow knowledge kept inline in the codebase rather than in external spec trees.
 
-## Working on this repo
-
-- Build: `go build ./...`
-- Test: `go test ./...`
-- Vet: `go vet ./...`
-- CLI entrypoint: `cmd/bonsai`
-
 ## Conventions
 
 - Keep dependencies minimal; stdlib first.
 - Documentation lives inline: code comments and this file, not separate spec trees.
-- Hooks are a last resort; prefer native agent mechanisms.
+- Hooks are seasoning: a few, small, event-driven; native agent mechanisms come first.
 - Match the surrounding code style; comment density follows the code, not a template.
+
+# Bonsai Harness Workflow Instructions
+
+The coding agent on this project is harnessed by Bonsai.
+
+A Bonsai task runs through four phase skills: `bonsai-plan` → `bonsai-implement` →
+`bonsai-review` → `bonsai-finish`.
+
+A task's status (in `.bonsai/tasks/*/task.json`:
+planning → executing → reviewing → finishing → finished) is its lifecycle.
+A session works on at most one unfinished task at a time; `/bonsai:start` establishes it,
+by picking an existing unfinished task, or by starting a new one.
+
+The context manifests (`implement.jsonl`, `check.jsonl`) anchor subagent
+context to this file, to code and its comments, and to docs reached by
+pointers — there is no separate spec tree.
