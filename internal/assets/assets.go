@@ -90,10 +90,18 @@ func HarnessBlock() string { return harness }
 
 // HarnessSegment carves the harness block out of a full AGENTS.md: the
 // marker line through end of file. ok is false when the marker is absent.
+// The marker counts only outside a fenced code block (a fenced mention is
+// documentation, not the block) and tolerates a trailing carriage return,
+// so a CRLF-converted file still reads as marked and reruns stay idempotent.
 func HarnessSegment(agentsMD []byte) (string, bool) {
 	lines := strings.Split(string(agentsMD), "\n")
+	fenced := false
 	for i, line := range lines {
-		if line == HarnessMarker {
+		if strings.HasPrefix(strings.TrimSuffix(line, "\r"), "```") {
+			fenced = !fenced
+			continue
+		}
+		if !fenced && strings.TrimSuffix(line, "\r") == HarnessMarker {
 			return strings.Join(lines[i:], "\n"), true
 		}
 	}

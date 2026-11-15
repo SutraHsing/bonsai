@@ -176,6 +176,8 @@ func TestInitAgentsMD(t *testing.T) {
 		{"empty file", false, "", HarnessBlock(), "appended"},
 		{"already marked", false, "# Mine\n\n" + HarnessBlock(), "# Mine\n\n" + HarnessBlock(), "unchanged"},
 		{"marked with custom block text", false, "# Mine\n\n" + HarnessMarker + "\ncustom harness text\n", "# Mine\n\n" + HarnessMarker + "\ncustom harness text\n", "unchanged"},
+		{"marker inside code fence", false, "# Mine\n\n```\n" + HarnessMarker + "\n```\n", "# Mine\n\n```\n" + HarnessMarker + "\n```\n\n" + HarnessBlock(), "appended"},
+		{"crlf-converted marker stays put", false, "# Mine\n\n" + HarnessMarker + "\r\ncustom\r\n", "# Mine\n\n" + HarnessMarker + "\r\ncustom\r\n", "unchanged"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -165,9 +165,9 @@ func applyHarnessBlock(dir string) (string, error) {
 	return "appended", nil
 }
 
-// ensureSymlink (re)creates path as a symlink to target. A symlink or file
-// in the way is replaced; a non-empty directory is reported rather than
-// deleted — init never removes content it did not write.
+// ensureSymlink (re)creates path as a symlink to target. A symlink, file,
+// or empty directory in the way is replaced; a non-empty directory is
+// reported rather than deleted.
 func ensureSymlink(path, target string) error {
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("clearing %s for symlink: %w", path, err)
