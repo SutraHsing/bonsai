@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/SutraHsing/bonsai/internal/assets"
 	"github.com/SutraHsing/bonsai/internal/task"
 )
 
@@ -21,6 +22,7 @@ var version = "dev"
 const rootUsage = `usage: bonsai <command> [args]
 
 commands:
+  init    install the workflow assets into the current directory
   task    task lifecycle: new, list, status, advance`
 
 const taskUsage = `usage: bonsai task <command> [args]
@@ -54,10 +56,47 @@ func run(args []string) error {
 	if len(args) == 0 {
 		return errors.New(rootUsage)
 	}
-	if args[0] != "task" {
+	switch args[0] {
+	case "init":
+		return runInit(args[1:])
+	case "task":
+		return runTask(args[1:])
+	default:
 		return fmt.Errorf("unknown command %q\n\n%s", args[0], rootUsage)
 	}
-	return runTask(args[1:])
+}
+
+// runInit installs the workflow assets into the current directory — the
+// command that establishes a project's .bonsai, so no root is looked up.
+func runInit(args []string) error {
+	fs := cmdFlagSet("init", "usage: bonsai init")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return errors.New("usage: bonsai init")
+	}
+	dir, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	res, err := assets.Init(dir, version)
+	if err != nil {
+		return err
+	}
+	for _, f := range res.Files {
+		fmt.Println(f.Path)
+	}
+	for _, l := range res.Links {
+		fmt.Printf("%s -> %s\n", l.Path, l.Target)
+	}
+	fmt.Printf("AGENTS.md: harness block %s\n", res.Agents)
+	if res.CLAUDE {
+		fmt.Println("CLAUDE.md -> AGENTS.md")
+	}
+	fmt.Printf("manifest: %s (version %s)\n", filepath.Join(".bonsai", "assets.json"), version)
+	fmt.Println("\nRestart the session, then run /bonsai:start")
+	return nil
 }
 
 func runTask(args []string) error {
@@ -81,8 +120,8 @@ func runTask(args []string) error {
 	}
 }
 
-// taskFlagSet builds one FlagSet per subcommand; none take flags yet.
-func taskFlagSet(name, usage string) *flag.FlagSet {
+// cmdFlagSet builds one FlagSet per subcommand; none take flags yet.
+func cmdFlagSet(name, usage string) *flag.FlagSet {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.Usage = func() { fmt.Fprintln(fs.Output(), usage) }
 	return fs
@@ -98,7 +137,7 @@ func openStore() (*task.Store, error) {
 }
 
 func runNew(args []string) error {
-	fs := taskFlagSet("task new", "usage: bonsai task new <slug> <title>")
+	fs := cmdFlagSet("task new", "usage: bonsai task new <slug> <title>")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -119,7 +158,7 @@ func runNew(args []string) error {
 }
 
 func runList(args []string) error {
-	fs := taskFlagSet("task list", "usage: bonsai task list")
+	fs := cmdFlagSet("task list", "usage: bonsai task list")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -155,7 +194,7 @@ func taskArg(fs *flag.FlagSet) (string, error) {
 }
 
 func runStatus(args []string) error {
-	fs := taskFlagSet("task status", "usage: bonsai task status [task]")
+	fs := cmdFlagSet("task status", "usage: bonsai task status [task]")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -181,7 +220,7 @@ func runStatus(args []string) error {
 }
 
 func runAdvance(args []string) error {
-	fs := taskFlagSet("task advance", "usage: bonsai task advance [task]")
+	fs := cmdFlagSet("task advance", "usage: bonsai task advance [task]")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -206,7 +245,7 @@ func runAdvance(args []string) error {
 }
 
 func runRefs(args []string) error {
-	fs := taskFlagSet("task refs", "usage: bonsai task refs [task]")
+	fs := cmdFlagSet("task refs", "usage: bonsai task refs [task]")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}

@@ -1,0 +1,14 @@
+---
+name: bonsai-review
+description: Reviewing phase of an active task: dispatch the bonsai-check subagent to audit the diff against the task docs and fix what it finds. Use when task status is reviewing.
+---
+
+Phase 3. Review is a repair pass, not a report: the check agent fixes what it finds and proves the fixes.
+
+## Steps
+
+1. **Assemble the dispatch.** The task directory path plus at most a sentence or two of session notes — no file contents; persistent information lives in the task docs and `AGENTS.md`. The agent reads the docs, their refs, and the diff itself.
+
+2. **Dispatch the `bonsai-check` agent.** It audits the working-tree diff against the task docs and their refs, fixes issues directly, and runs the implement.md Verification commands.
+
+3. **Adjudicate, then loop or advance.** On the check agent's return, present each finding with its fix, one by one, each with your recommendation and why; the user accepts or rejects each. Rejected fix → resume the check agent's conversation (SendMessage) and have it revert the fix and re-verify — the dispatcher never edits code itself. Accepted fixes → propose a commit of the fixes with a recommended message (commit on confirmation, skip on refusal), then redispatch once against the repaired diff, since a fix is itself a change. Clean pass with Verification green → ask the user whether to finish; only on approval set `"status": "finishing"` and continue with the bonsai-finish skill.

@@ -17,6 +17,11 @@ Early scaffold. Go CLI + agent assets to come.
 go install github.com/SutraHsing/bonsai/cmd/bonsai@latest
 ```
 
+Then set up a project: run `bonsai init` in its root. It installs the agent
+assets — skills, subagents, the `/bonsai:start` command, and a harness block
+in AGENTS.md (CLAUDE.md linked to it) — and records what it wrote in
+`.bonsai/assets.json`. Restart your agent session and run `/bonsai:start`.
+
 ## Philosophy
 
 1. **The codebase is the spec.** No parallel doc tree to keep in sync: code that

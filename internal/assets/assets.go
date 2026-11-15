@@ -1,0 +1,101 @@
+// Package assets embeds the bonsai workflow assets that `bonsai init`
+// installs into a project, and installs them.
+//
+// The canonical copies live at the repository root (.agents/, .claude/,
+// and the harness block of AGENTS.md) — the only place they are edited.
+// The copies under tree/ (and harness.md) are synced from the root by
+//
+//	go generate ./internal/assets
+//
+// and sync_test.go fails when the two sides drift.
+package assets
+
+import (
+	"crypto/sha256"
+	"embed"
+	"encoding/hex"
+	"io/fs"
+	"strings"
+)
+
+//go:generate go run ./sync
+
+//go:embed all:tree
+var tree embed.FS
+
+//go:embed harness.md
+var harness string
+
+// SyncedDirs are the repository-root directories whose canonical copies the
+// generator syncs into tree/ and init installs. The .claude/skills symlinks
+// are rebuilt by init rather than embedded, so they are not listed.
+var SyncedDirs = []string{
+	".agents/skills",
+	".claude/agents",
+	".claude/commands",
+}
+
+// FS returns the embedded assets keyed by target-project-relative paths
+// (.agents/skills/..., .claude/agents/..., .claude/commands/...).
+func FS() fs.FS {
+	sub, err := fs.Sub(tree, "tree")
+	if err != nil {
+		panic(err) // unreachable: tree/ is embedded
+	}
+	return sub
+}
+
+// File is one entry of the .bonsai/assets.json manifest.
+type File struct {
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256"`
+}
+
+// Manifest hashes every embedded asset file — exactly the files init
+// writes, in path order.
+func Manifest() ([]File, error) {
+	var files []File
+	err := fs.WalkDir(FS(), ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		sum, err := sha256File(FS(), path)
+		if err != nil {
+			return err
+		}
+		files = append(files, File{Path: path, SHA256: sum})
+		return nil
+	})
+	return files, err
+}
+
+func sha256File(fsys fs.FS, path string) (string, error) {
+	data, err := fs.ReadFile(fsys, path)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// HarnessMarker is the AGENTS.md heading line that marks the harness block.
+const HarnessMarker = "# Bonsai Harness Workflow Instructions"
+
+// HarnessBlock returns the harness block appended to AGENTS.md — the marker
+// heading through end of file, synced from this repository's AGENTS.md.
+func HarnessBlock() string { return harness }
+
+// HarnessSegment carves the harness block out of a full AGENTS.md: the
+// marker line through end of file. ok is false when the marker is absent.
+func HarnessSegment(agentsMD []byte) (string, bool) {
+	lines := strings.Split(string(agentsMD), "\n")
+	for i, line := range lines {
+		if line == HarnessMarker {
+			return strings.Join(lines[i:], "\n"), true
+		}
+	}
+	return "", false
+}

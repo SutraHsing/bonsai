@@ -1,0 +1,193 @@
+package assets
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// Link is one symlink init (re)creates: Path relative to the project root,
+// Target as stored on disk (relative to Path's directory).
+type Link struct {
+	Path   string
+	Target string
+}
+
+// Result reports one Init pass, for the caller's summary output.
+type Result struct {
+	Files  []File // version-managed asset files written (the manifest)
+	Links  []Link // skill symlinks under .claude/skills
+	Agents string // what happened to AGENTS.md: created, appended, unchanged
+	CLAUDE bool   // whether CLAUDE.md was linked to AGENTS.md
+}
+
+// Init installs the workflow assets into dir, the target project root.
+// There is deliberately no upward search for .bonsai — init is the command
+// that establishes it here (task.FindRoot is the opposite).
+//
+// Writing order: .bonsai/tasks/, asset files, symlinks, AGENTS.md, CLAUDE.md,
+// and assets.json last so the manifest describes a fully written tree.
+// Rerunning is safe: version-managed files are rewritten from the embedded
+// copies, links rebuilt, AGENTS.md left alone once it carries the marker,
+// and files init did not write are never touched.
+func Init(dir, version string) (Result, error) {
+	var res Result
+
+	if err := os.MkdirAll(filepath.Join(dir, ".bonsai", "tasks"), 0o755); err != nil {
+		return res, err
+	}
+
+	files, err := Manifest()
+	if err != nil {
+		return res, err
+	}
+	fsys := FS()
+	for _, f := range files {
+		data, err := fs.ReadFile(fsys, f.Path)
+		if err != nil {
+			return res, err
+		}
+		if err := writeFile(filepath.Join(dir, filepath.FromSlash(f.Path)), data); err != nil {
+			return res, err
+		}
+	}
+	res.Files = files
+
+	links, err := linkSkills(dir)
+	if err != nil {
+		return res, err
+	}
+	res.Links = links
+
+	if res.Agents, err = applyHarnessBlock(dir); err != nil {
+		return res, err
+	}
+	if res.CLAUDE, err = linkCLAUDE(dir); err != nil {
+		return res, err
+	}
+
+	if err := writeManifest(dir, version, files); err != nil {
+		return res, err
+	}
+	return res, nil
+}
+
+// writeFile (re)writes path with the embedded content, creating parent
+// directories as needed.
+func writeFile(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0o644)
+}
+
+// linkSkills (re)creates .claude/skills/<skill> as a relative symlink to the
+// .agents copy, one per embedded skill — mirroring this repository's layout.
+func linkSkills(dir string) ([]Link, error) {
+	if err := os.MkdirAll(filepath.Join(dir, ".claude", "skills"), 0o755); err != nil {
+		return nil, err
+	}
+	skills, err := fs.ReadDir(FS(), ".agents/skills")
+	if err != nil {
+		return nil, err
+	}
+	var links []Link
+	for _, s := range skills {
+		if !s.IsDir() {
+			continue
+		}
+		rel := filepath.Join(".claude", "skills", s.Name())
+		target := filepath.Join("..", "..", ".agents", "skills", s.Name())
+		if err := ensureSymlink(filepath.Join(dir, rel), target); err != nil {
+			return nil, err
+		}
+		links = append(links, Link{Path: rel, Target: target})
+	}
+	return links, nil
+}
+
+// linkCLAUDE links CLAUDE.md to AGENTS.md when it is missing, so agents
+// reading CLAUDE.md find the harness block. An existing CLAUDE.md — file or
+// symlink — is never touched.
+func linkCLAUDE(dir string) (bool, error) {
+	path := filepath.Join(dir, "CLAUDE.md")
+	if _, err := os.Lstat(path); err == nil {
+		return false, nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return false, err
+	}
+	if err := os.Symlink("AGENTS.md", path); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// applyHarnessBlock gives AGENTS.md its harness block: the file is created
+// holding only the block when missing, the block is appended after the
+// existing content when the marker is absent, and the file is left
+// byte-identical when the marker is already there. Existing content is
+// preserved verbatim either way.
+func applyHarnessBlock(dir string) (string, error) {
+	path := filepath.Join(dir, "AGENTS.md")
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		if err := os.WriteFile(path, []byte(HarnessBlock()), 0o644); err != nil {
+			return "", err
+		}
+		return "created", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if _, ok := HarnessSegment(data); ok {
+		return "unchanged", nil
+	}
+	mode := os.FileMode(0o644)
+	if fi, err := os.Stat(path); err == nil {
+		mode = fi.Mode().Perm()
+	}
+	content := string(data)
+	switch {
+	case content == "":
+		content = HarnessBlock()
+	case strings.HasSuffix(content, "\n"):
+		content += "\n" + HarnessBlock()
+	default:
+		content += "\n\n" + HarnessBlock()
+	}
+	if err := os.WriteFile(path, []byte(content), mode); err != nil {
+		return "", err
+	}
+	return "appended", nil
+}
+
+// ensureSymlink (re)creates path as a symlink to target. A symlink or file
+// in the way is replaced; a non-empty directory is reported rather than
+// deleted — init never removes content it did not write.
+func ensureSymlink(path, target string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("clearing %s for symlink: %w", path, err)
+	}
+	return os.Symlink(target, path)
+}
+
+// manifest is the .bonsai/assets.json schema — the record a future
+// `bonsai update` diffs against. Symlinks are absent on purpose: init
+// rebuilds them, it does not version them.
+type manifest struct {
+	Version string `json:"version"`
+	Files   []File `json:"files"`
+}
+
+func writeManifest(dir, version string, files []File) error {
+	data, err := json.MarshalIndent(manifest{Version: version, Files: files}, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	return os.WriteFile(filepath.Join(dir, ".bonsai", "assets.json"), data, 0o644)
+}
