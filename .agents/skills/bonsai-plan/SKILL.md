@@ -19,12 +19,12 @@ Phase 1 of the workflow. The task docs written here are the contract the impleme
 
 4. **Write `implement.md`**: an ordered checklist where every item names its completion criterion (a command passing, a file existing, a behavior observable); a **Verification** section with the commands that prove the whole task done; a **Rollback** section with how to undo each step.
 
-5. **Curate the manifests** `implement.jsonl` and `check.jsonl` — one JSON object per line:
+5. **Curate the manifest** `context.jsonl` — one JSON object per line:
 
    ```json
    {"file": "internal/task/store.go", "reason": "task store the new command extends"}
    ```
 
-   Anchor to knowledge that already exists: `AGENTS.md` sections, code (the func/var and its comments), docs reached by pointers. `implement.jsonl` is what the coder needs in hand; `check.jsonl` is what the reviewer checks against. An entry its phase never consumes is a line to delete.
+   Anchor to knowledge that already exists: `AGENTS.md` sections, code (the func/var and its comments), docs reached by pointers. The manifest feeds both workers — the coder builds against it, the reviewer checks against it — so an entry neither consumes is a line to delete.
 
-6. **Pass the gate, then advance.** Gate: `prd.md` and `implement.md` written, both manifests hold at least one real entry. Set `"status": "executing"` in `task.json` and continue with the bonsai-implement skill.
+6. **Pass the gate, then advance.** Gate: `prd.md` and `implement.md` written, `context.jsonl` holds at least one real entry. Set `"status": "executing"` in `task.json` and continue with the bonsai-implement skill.

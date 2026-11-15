@@ -7,7 +7,7 @@ Phase 2. The main session orchestrates and stays out of the code; the subagent w
 
 ## Steps
 
-1. **Assemble the dispatch.** Read the task docs — `prd.md`, `design.md` if present, `implement.md` — and every file listed in `implement.jsonl`, in full.
+1. **Assemble the dispatch.** Read the task docs — `prd.md`, `design.md` if present, `implement.md` — and every file listed in `context.jsonl`, in full.
 
 2. **Dispatch the `bonsai-implement` agent** with the assembled context inlined in the prompt, plus the task directory path. The agent works the checklist in order and stops at the first item it cannot complete.
 

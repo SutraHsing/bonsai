@@ -12,5 +12,3 @@ Phase 4. Land the work and leave a trail.
 2. **Commit on approval.**
 
 3. **Archive.** Set `"status": "finished"` and `"finishedAt"` in `task.json`, then move the task directory to `.bonsai/tasks/archive/{YYYY-MM}/` and commit the move.
-
-4. **Journal.** Append one line to `.bonsai/journal.md` — date, slug, one-sentence outcome, commit range — and commit as `chore: record journal`.
