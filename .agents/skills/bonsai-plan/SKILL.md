@@ -13,7 +13,7 @@ Phase 1 of the workflow. The task docs written here are the contract the impleme
    {"status": "planning", "title": "<one line>"}
    ```
 
-2. **Interview one question at a time.** Each round, ask the single question that unblocks the most decisions. Write `prd.md` once goal and acceptance criteria are stable: goal, non-goals, acceptance criteria — each criterion checkable by a command or a file's content.
+2. **Interview one question at a time.** Each round, ask the single question that unblocks the most decisions. Write `prd.md` once goal and acceptance criteria are stable: goal, non-goals, acceptance criteria — each criterion checkable by a command or a file's content. Then pause: present `prd.md` to the user and ask whether to proceed — proceeding means writing the design and the checklist; a user who wants to keep discussing returns to the interview.
 
 3. **Design only at boundaries.** If the task introduces a package boundary, an external contract, or a real trade-off, write `design.md`: chosen approach, rejected alternatives and why, the contracts others code against. Otherwise skip the file — simple tasks carry their design in the checklist.
 
@@ -27,4 +27,4 @@ Phase 1 of the workflow. The task docs written here are the contract the impleme
 
    The line stands alone (leading whitespace allowed) and must parse as JSON. `ref` is a repo-relative path plus optional `#fragment`; `reason` only when the prose alone doesn't carry why. A fragment names a symbol for code or a heading anchor for markdown; `#L23` line numbers are a discouraged fallback — they drift. Only the file part is machine-checked. Refs feed both workers — the coder builds against them, the reviewer checks against them — so a file neither consumes is a ref to delete.
 
-6. **Pass the gate, then advance.** Gate: `prd.md` and `implement.md` written, the docs holding at least one ref, and every ref's file present at the project root. Set `"status": "executing"` in `task.json` and continue with the bonsai-implement skill.
+6. **Pass the gate, then advance on approval.** Gate: `prd.md` and `implement.md` written, the docs holding at least one ref, and every ref's file present at the project root. Then present all the task docs to the user and ask for approval to start; only on approval set `"status": "executing"` in `task.json` and continue with the bonsai-implement skill.
