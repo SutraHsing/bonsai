@@ -429,6 +429,8 @@ func TestHookConfigInvalid(t *testing.T) {
 		{"truncated", `{"hooks":{`, "parsing .zcode/config.json"},
 		{"two documents", `{} {}`, "parsing .zcode/config.json"},
 		{"trailing junk", "{}\njunk", "parsing .zcode/config.json"},
+		{"trailing closing brace", `{"hooks":{}}}`, "parsing .zcode/config.json"},
+		{"trailing closing bracket", `{}]`, "parsing .zcode/config.json"},
 		{"root is an array", `[{"hooks":{}}]`, "the top level must be a JSON object"},
 		{"root is a string", `"hooks"`, "the top level must be a JSON object"},
 		{"hooks is an array", `{"hooks":[]}`, "hooks must be an object"},

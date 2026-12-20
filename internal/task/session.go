@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // The platforms a binding record's file name is prefixed with; an
@@ -206,10 +207,15 @@ func (s *Store) lookupBinding(prefix, id string) (string, Task, error) {
 	return "", Task{}, nil
 }
 
-// liveBinding reads the task a record at path names. No task directory means
-// the record is stale and removed; a finished task the same. A task.json that
-// will not parse leaves the record alone.
+// liveBinding reads the task a record at path names. A name that is not a
+// plain task directory name — empty, a path, the archive — names no task this
+// store lists, so it is not followed out of .bonsai/tasks. No task directory
+// means the record is stale and removed; a finished task the same. A task.json
+// that will not parse leaves the record alone.
 func (s *Store) liveBinding(path, name string) (string, Task, error) {
+	if name == "" || name == "." || name == ".." || name == "archive" || strings.ContainsAny(name, `/\`) {
+		return "", Task{}, os.Remove(path)
+	}
 	data, err := os.ReadFile(s.file(name))
 	if errors.Is(err, os.ErrNotExist) {
 		return "", Task{}, os.Remove(path)

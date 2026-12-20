@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 )
@@ -124,8 +125,14 @@ func readHookConfig(dir string) (*hookConfig, error) {
 	if err := dec.Decode(&v); err != nil {
 		return nil, fmt.Errorf("parsing %s: %w", ZCodeConfig, err)
 	}
-	if dec.More() { // a second value or trailing junk: the file is not one JSON document
-		return nil, fmt.Errorf("parsing %s: unexpected data after the top-level value", ZCodeConfig)
+	// A second Decode, not dec.More(): More only asks whether another value
+	// follows, reading a stray } or ] as "nothing more" and silently dropping it.
+	var trailing any
+	if err := dec.Decode(&trailing); err != io.EOF {
+		if err == nil {
+			return nil, fmt.Errorf("parsing %s: unexpected data after the top-level value", ZCodeConfig)
+		}
+		return nil, fmt.Errorf("parsing %s: %w", ZCodeConfig, err)
 	}
 	root, ok := v.(map[string]any)
 	if !ok {

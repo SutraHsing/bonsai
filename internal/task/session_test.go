@@ -379,6 +379,22 @@ func TestLookupBindingStale(t *testing.T) {
 				t.Fatal(err)
 			}
 		}},
+		{name: "record points into archive", status: StatusPlanning, breakTask: func(t *testing.T, s *Store) {
+			addTask(t, s, filepath.Join("archive", "2026-11", "11-01-old"), StatusPlanning, nil)
+			writeSession(t, s, "zcode-sess_a.json", "{\n  \"task\": \"archive/2026-11/11-01-old\"\n}\n")
+		}},
+		{name: "record escapes tasks directory", status: StatusPlanning, breakTask: func(t *testing.T, s *Store) {
+			// A live task.json where ../outside resolves: a record that was
+			// followed would bind to it.
+			outside := filepath.Join(s.root, ".bonsai", "outside", "task.json")
+			if err := os.MkdirAll(filepath.Dir(outside), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(outside, []byte("{\n  \"status\": \"planning\"\n}\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			writeSession(t, s, "zcode-sess_a.json", "{\n  \"task\": \"../outside\"\n}\n")
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
