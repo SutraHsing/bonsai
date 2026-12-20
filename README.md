@@ -22,6 +22,11 @@ assets — skills, subagents, the `/bonsai-start` entry skill, and a harness
 block in AGENTS.md (CLAUDE.md linked to it) — and records what it wrote in
 `.bonsai/assets.json`. Restart your agent session and run `/bonsai-start`.
 
+Commit `.bonsai/assets.json`: it is the baseline `bonsai update` syncs your
+installed assets against when a newer binary ships changes — locally modified
+files are kept and reported, `--force` overwrites them (this repository
+gitignores its own copy; the asset source keeps no install record).
+
 ## Philosophy
 
 1. **The codebase is the spec.** No parallel doc tree to keep in sync: code that

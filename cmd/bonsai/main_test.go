@@ -1,8 +1,10 @@
 package main
 
 import (
+	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -51,5 +53,65 @@ func TestRunInitOutput(t *testing.T) {
 func TestRunInitRejectsArgs(t *testing.T) {
 	if err := runInit([]string{"stray"}); err == nil {
 		t.Error("runInit should reject extra arguments")
+	}
+}
+
+// TestRunInitGuard covers the guard message: a second init is refused with
+// a pointer at update.
+func TestRunInitGuard(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := run([]string{"init"}); err != nil {
+		t.Fatalf("first init: %v", err)
+	}
+	err := run([]string{"init"})
+	if err == nil || !strings.Contains(err.Error(), "bonsai update") {
+		t.Errorf("second init = %v, want an error pointing at bonsai update", err)
+	}
+}
+
+// TestRunUpdateWithoutBaseline covers the no-record error: a fresh project
+// is pointed at init.
+func TestRunUpdateWithoutBaseline(t *testing.T) {
+	t.Chdir(t.TempDir())
+	err := run([]string{"update"})
+	if err == nil || !strings.Contains(err.Error(), "bonsai init") {
+		t.Errorf("update without a baseline = %v, want an error pointing at bonsai init", err)
+	}
+}
+
+// TestRunUpdateConflictExit covers the exit-code semantics: a conflict
+// reports and exits 1 without the bonsai: error prefix, and --force
+// afterwards exits 0 clean.
+func TestRunUpdateConflictExit(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := run([]string{"init"}); err != nil {
+		t.Fatalf("init: %v", err)
+	}
+	edited := filepath.Join(".agents", "skills", "bonsai-start", "SKILL.md")
+	if err := os.WriteFile(edited, []byte("local edit\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := captureStdout(t, func() error { return run([]string{"update"}) })
+	var ec *exitError
+	if !errors.As(err, &ec) || ec.code != 1 {
+		t.Fatalf("update with a conflict = %v, want exit code 1", err)
+	}
+	if !strings.Contains(out, "conflict") || !strings.Contains(out, "--force") || !strings.Contains(out, edited) {
+		t.Errorf("conflict report should name the file, --force, and the count:\n%s", out)
+	}
+	if data, err := os.ReadFile(edited); err != nil || string(data) != "local edit\n" {
+		t.Errorf("conflicted file = %q (%v), want it kept", data, err)
+	}
+
+	if _, err := captureStdout(t, func() error { return run([]string{"update", "--force"}) }); err != nil {
+		t.Fatalf("update --force: %v", err)
+	}
+	data, err := os.ReadFile(edited)
+	if err != nil || string(data) == "local edit\n" {
+		t.Errorf("forced file = %q (%v), want the embedded content back", data, err)
+	}
+	if _, err := captureStdout(t, func() error { return run([]string{"update"}) }); err != nil {
+		t.Errorf("update after force = %v, want a clean exit", err)
 	}
 }

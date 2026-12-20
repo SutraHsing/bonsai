@@ -17,12 +17,14 @@ type Link struct {
 	Target string
 }
 
-// Result reports one Init pass, for the caller's summary output.
+// Result reports one Init or Update pass, for the caller's summary output.
 type Result struct {
-	Files  []File // version-managed asset files written (the manifest)
-	Links  []Link // skill symlinks under .claude/skills
-	Agents string // what happened to AGENTS.md: created, appended, unchanged
-	CLAUDE bool   // whether CLAUDE.md was linked to AGENTS.md
+	Files     []File   // version-managed asset files written (Init: the whole manifest; Update: the ones needing a write)
+	Links     []Link   // skill symlinks under .claude/skills
+	Agents    string   // what happened to AGENTS.md: created, appended, updated, unchanged, or skipped (Update conflict)
+	CLAUDE    bool     // whether CLAUDE.md was linked to AGENTS.md (Init only)
+	Removed   []string // asset files Update deleted (retired and unmodified)
+	Conflicts []string // paths Update left alone as differing from the baseline; --force overwrites
 }
 
 // Init installs the workflow assets into dir, the target project root.
@@ -31,11 +33,17 @@ type Result struct {
 //
 // Writing order: .bonsai/tasks/, asset files, symlinks, AGENTS.md, CLAUDE.md,
 // and assets.json last so the manifest describes a fully written tree.
-// Rerunning is safe: version-managed files are rewritten from the embedded
-// copies, links rebuilt, AGENTS.md left alone once it carries the marker,
-// and files init did not write are never touched.
+// Init refuses to run over an existing install record: rerunning would
+// rewrite user-modified assets without asking. bonsai update is the sync
+// path for an installed project.
 func Init(dir, version string) (Result, error) {
 	var res Result
+
+	if _, err := os.Stat(filepath.Join(dir, ".bonsai", "assets.json")); err == nil {
+		return res, errors.New(".bonsai/assets.json exists; run bonsai update to sync installed assets (init would overwrite local edits)")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return res, err
+	}
 
 	if err := os.MkdirAll(filepath.Join(dir, ".bonsai", "tasks"), 0o755); err != nil {
 		return res, err
@@ -70,7 +78,7 @@ func Init(dir, version string) (Result, error) {
 		return res, err
 	}
 
-	if err := writeManifest(dir, version, files); err != nil {
+	if err := writeManifest(dir, version, sha256Hex([]byte(HarnessBlock())), files); err != nil {
 		return res, err
 	}
 	return res, nil
@@ -146,23 +154,33 @@ func applyHarnessBlock(dir string) (string, error) {
 	if _, ok := HarnessSegment(data); ok {
 		return "unchanged", nil
 	}
+	if err := writeFileKeepingMode(path, []byte(appendHarness(string(data), HarnessBlock()))); err != nil {
+		return "", err
+	}
+	return "appended", nil
+}
+
+// appendHarness appends the harness block to an AGENTS.md body that lacks
+// the marker, with the spacing rules of a markdown tail.
+func appendHarness(content, harness string) string {
+	switch {
+	case content == "":
+		return harness
+	case strings.HasSuffix(content, "\n"):
+		return content + "\n" + harness
+	default:
+		return content + "\n\n" + harness
+	}
+}
+
+// writeFileKeepingMode overwrites path keeping its permissions when it
+// exists (0o644 otherwise).
+func writeFileKeepingMode(path string, data []byte) error {
 	mode := os.FileMode(0o644)
 	if fi, err := os.Stat(path); err == nil {
 		mode = fi.Mode().Perm()
 	}
-	content := string(data)
-	switch {
-	case content == "":
-		content = HarnessBlock()
-	case strings.HasSuffix(content, "\n"):
-		content += "\n" + HarnessBlock()
-	default:
-		content += "\n\n" + HarnessBlock()
-	}
-	if err := os.WriteFile(path, []byte(content), mode); err != nil {
-		return "", err
-	}
-	return "appended", nil
+	return os.WriteFile(path, data, mode)
 }
 
 // ensureSymlink (re)creates path as a symlink to target. A symlink, file,
@@ -175,16 +193,19 @@ func ensureSymlink(path, target string) error {
 	return os.Symlink(target, path)
 }
 
-// manifest is the .bonsai/assets.json schema — the record a future
-// `bonsai update` diffs against. Symlinks are absent on purpose: init
-// rebuilds them, it does not version them.
+// manifest is the .bonsai/assets.json schema (v2) — the baseline `bonsai
+// update` diffs against. Harness is the hash of the harness segment the
+// installer intended (the embedded block): a segment that never matched it
+// conflicts on update instead of being overwritten. Symlinks are absent on
+// purpose: init and update rebuild them, they are not versioned.
 type manifest struct {
 	Version string `json:"version"`
+	Harness string `json:"harness"`
 	Files   []File `json:"files"`
 }
 
-func writeManifest(dir, version string, files []File) error {
-	data, err := json.MarshalIndent(manifest{Version: version, Files: files}, "", "  ")
+func writeManifest(dir, version, harness string, files []File) error {
+	data, err := json.MarshalIndent(manifest{Version: version, Harness: harness, Files: files}, "", "  ")
 	if err != nil {
 		return err
 	}

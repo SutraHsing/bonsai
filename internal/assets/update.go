@@ -1,0 +1,270 @@
+package assets
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// Update syncs a previously initialized project (dir) to the asset set of
+// the running binary, given the set as src/files/harness — cmd passes the
+// embedded copies, tests an injected fake. The only comparison anchor is the
+// local .bonsai/assets.json baseline; intermediate manifests never
+// participate, so skipping versions updates correctly (dpkg conffiles
+// logic). Per file: disk still at the baseline hash → user-unmodified →
+// overwritten; anything else → conflict kept in place unless force. Files
+// new to this binary are installed; baseline files the set retired are
+// deleted when unmodified. The AGENTS.md harness block gets the same
+// treatment via its recorded hash, spliced in without touching the bytes
+// around it. assets.json is rewritten to describe the intended new state:
+// synced files stop looking modified, conflicted ones keep conflicting until
+// forced or reverted.
+func Update(dir, version string, src fs.FS, files []File, harness string, force bool) (Result, error) {
+	var res Result
+
+	base, err := readManifest(dir)
+	if err != nil {
+		return res, err
+	}
+	baseSHA := map[string]string{}
+	for _, f := range base.Files {
+		baseSHA[f.Path] = f.SHA256
+	}
+
+	live := map[string]bool{}
+	for _, f := range files {
+		live[f.Path] = true
+		disk, err := fileSHA(filepath.Join(dir, filepath.FromSlash(f.Path)))
+		if err != nil {
+			return res, err
+		}
+		if disk == f.SHA256 {
+			continue // already current
+		}
+		if !force && disk != baseSHA[f.Path] {
+			// Not provably ours to overwrite: locally modified, deleted, or
+			// an unknown file sitting at a managed path.
+			res.Conflicts = append(res.Conflicts, f.Path)
+			continue
+		}
+		data, err := fs.ReadFile(src, f.Path)
+		if err != nil {
+			return res, err
+		}
+		if err := writeFile(filepath.Join(dir, filepath.FromSlash(f.Path)), data); err != nil {
+			return res, err
+		}
+		res.Files = append(res.Files, f)
+	}
+
+	for _, f := range base.Files {
+		if live[f.Path] {
+			continue // retired by this set
+		}
+		path := filepath.Join(dir, filepath.FromSlash(f.Path))
+		disk, err := fileSHA(path)
+		if err != nil {
+			return res, err
+		}
+		if disk == "" {
+			continue // already gone
+		}
+		if disk != f.SHA256 && !force {
+			res.Conflicts = append(res.Conflicts, f.Path) // keep the modified copy
+			continue
+		}
+		if err := os.Remove(path); err != nil {
+			return res, err
+		}
+		removeDirIfEmpty(filepath.Dir(path))
+		res.Removed = append(res.Removed, f.Path)
+	}
+
+	links, err := updateLinks(dir, src, base.Files)
+	if err != nil {
+		return res, err
+	}
+	res.Links = links
+
+	action, conflict, err := syncHarness(dir, base.Harness, harness, force)
+	if err != nil {
+		return res, err
+	}
+	res.Agents = action
+	if conflict {
+		res.Conflicts = append(res.Conflicts, "AGENTS.md")
+	}
+
+	if err := writeManifest(dir, version, sha256Hex([]byte(harness)), files); err != nil {
+		return res, err
+	}
+	return res, nil
+}
+
+// readManifest loads the .bonsai/assets.json baseline, telling an installed
+// project that lost its record apart from a project never initialized.
+func readManifest(dir string) (manifest, error) {
+	data, err := os.ReadFile(filepath.Join(dir, ".bonsai", "assets.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		if _, derr := os.Stat(filepath.Join(dir, ".bonsai")); derr == nil {
+			return manifest{}, errors.New(".bonsai/assets.json is missing; restore it from version control (consumer projects commit it), or run bonsai init if this project was never initialized")
+		}
+		return manifest{}, errors.New("no .bonsai/assets.json to sync against; run bonsai init first")
+	}
+	if err != nil {
+		return manifest{}, err
+	}
+	var m manifest
+	if err := json.Unmarshal(data, &m); err != nil {
+		return manifest{}, fmt.Errorf("parsing .bonsai/assets.json: %w", err)
+	}
+	return m, nil
+}
+
+// fileSHA hashes the file at path; a missing file hashes as "".
+func fileSHA(path string) (string, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return sha256Hex(data), nil
+}
+
+// removeDirIfEmpty drops dir when it holds nothing — retired assets often
+// leave an empty skill or command directory behind. Content that remains is
+// not ours; the failing Remove is ignored.
+func removeDirIfEmpty(dir string) {
+	_ = os.Remove(dir)
+}
+
+// updateLinks rebuilds .claude/skills for the live skill set and removes
+// bonsai-managed links whose skill retired. A link counts as bonsai's only
+// when it points at ../../.agents/skills/<name> and <name> was in the
+// baseline — the user's own links, files, and directories are left alone.
+func updateLinks(dir string, src fs.FS, base []File) ([]Link, error) {
+	if err := os.MkdirAll(filepath.Join(dir, ".claude", "skills"), 0o755); err != nil {
+		return nil, err
+	}
+	retired, err := retiredSkills(base, src)
+	if err != nil {
+		return nil, err
+	}
+	skills, err := fs.ReadDir(src, ".agents/skills")
+	if err != nil {
+		return nil, err
+	}
+	var links []Link
+	for _, s := range skills {
+		if !s.IsDir() {
+			continue
+		}
+		rel := filepath.Join(".claude", "skills", s.Name())
+		target := filepath.Join("..", "..", ".agents", "skills", s.Name())
+		if err := ensureSymlink(filepath.Join(dir, rel), target); err != nil {
+			return nil, err
+		}
+		links = append(links, Link{Path: rel, Target: target})
+	}
+	entries, err := os.ReadDir(filepath.Join(dir, ".claude", "skills"))
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range entries {
+		if e.Type() != fs.ModeSymlink {
+			continue
+		}
+		target, err := os.Readlink(filepath.Join(dir, ".claude", "skills", e.Name()))
+		if err != nil {
+			return nil, err
+		}
+		if name, ok := skillLink(target); ok && retired[name] {
+			if err := os.Remove(filepath.Join(dir, ".claude", "skills", e.Name())); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return links, nil
+}
+
+// retiredSkills lists the skill directories whose files the baseline records
+// but the new set no longer carries.
+func retiredSkills(base []File, src fs.FS) (map[string]bool, error) {
+	retired := map[string]bool{}
+	for _, f := range base {
+		name, ok := skillOf(f.Path)
+		if !ok || retired[name] {
+			continue
+		}
+		if _, err := fs.Stat(src, ".agents/skills/"+name); err == nil {
+			continue // still shipped
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+		retired[name] = true
+	}
+	return retired, nil
+}
+
+// skillOf maps an asset path under .agents/skills/<name>/ to <name>.
+func skillOf(path string) (string, bool) {
+	rest, ok := strings.CutPrefix(path, ".agents/skills/")
+	if !ok || !strings.Contains(rest, "/") {
+		return "", false
+	}
+	return rest[:strings.IndexByte(rest, '/')], true
+}
+
+// skillLink recognizes a bonsai skill symlink target: ../../.agents/skills/<name>.
+func skillLink(target string) (string, bool) {
+	rest, ok := strings.CutPrefix(target, "../../.agents/skills/")
+	if !ok || rest == "" || strings.Contains(rest, "/") {
+		return "", false
+	}
+	return rest, true
+}
+
+// syncHarness brings the AGENTS.md harness block to harness. The baseline
+// hash proves the segment unmodified; a differing segment — including under
+// the empty hash of the old schema, which proves nothing — is a conflict
+// unless force. A file without the marker gains the block appended, like
+// init. Splicing replaces the marker line through end of file, leaving the
+// bytes and the mode around it untouched.
+func syncHarness(dir, baseline, harness string, force bool) (action string, conflict bool, err error) {
+	path := filepath.Join(dir, "AGENTS.md")
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		if err := os.WriteFile(path, []byte(harness), 0o644); err != nil {
+			return "", false, err
+		}
+		return "created", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	seg, marked := HarnessSegment(data)
+	if !marked {
+		if err := writeFileKeepingMode(path, []byte(appendHarness(string(data), harness))); err != nil {
+			return "", false, err
+		}
+		return "appended", false, nil
+	}
+	segSHA := sha256Hex([]byte(seg))
+	switch {
+	case segSHA == sha256Hex([]byte(harness)):
+		return "unchanged", false, nil
+	case !force && segSHA != baseline:
+		return "skipped", true, nil
+	}
+	content := strings.TrimSuffix(string(data), seg) + harness
+	if err := writeFileKeepingMode(path, []byte(content)); err != nil {
+		return "", false, err
+	}
+	return "updated", false, nil
+}

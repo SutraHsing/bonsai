@@ -17,7 +17,7 @@ import (
 // wantSkills is the shipped skill set, pinned by the PRD.
 var wantSkills = []string{"bonsai-finish", "bonsai-implement", "bonsai-plan", "bonsai-review", "bonsai-start", "writing-for-agents"}
 
-func readManifest(t *testing.T, dir string) manifest {
+func loadManifest(t *testing.T, dir string) manifest {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(dir, ".bonsai", "assets.json"))
 	if err != nil {
@@ -103,9 +103,12 @@ func TestInitFreshProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := readManifest(t, dir)
+	m := loadManifest(t, dir)
 	if m.Version != "vtest" {
 		t.Errorf("manifest version = %q, want vtest", m.Version)
+	}
+	if m.Harness != sha256Hex([]byte(HarnessBlock())) {
+		t.Errorf("manifest harness = %q, want the sha256 of the harness block", m.Harness)
 	}
 	if len(m.Files) != len(embedded) || len(m.Files) == 0 {
 		t.Fatalf("manifest lists %d files, want the %d embedded ones", len(m.Files), len(embedded))
@@ -259,9 +262,10 @@ func TestInitCLAUDE(t *testing.T) {
 	})
 }
 
-// TestInitIdempotent covers AC 5: a rerun succeeds and rewrites to the same
-// state, and files init did not write are never touched.
-func TestInitIdempotent(t *testing.T) {
+// TestInitRefusesRerun covers the install guard: with .bonsai/assets.json
+// present, init reports an error pointing at update and writes nothing —
+// not even files it would otherwise own, and never a foreign file.
+func TestInitRefusesRerun(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := Init(dir, "vtest"); err != nil {
 		t.Fatalf("first Init: %v", err)
@@ -275,36 +279,12 @@ func TestInitIdempotent(t *testing.T) {
 	}
 	before := snapshotTree(t, dir)
 
-	res, err := Init(dir, "vtest")
-	if err != nil {
-		t.Fatalf("second Init: %v", err)
-	}
-	if res.Agents != "unchanged" {
-		t.Errorf("Agents = %q, want unchanged", res.Agents)
-	}
-	if res.CLAUDE {
-		t.Error("CLAUDE.md link should not be recreated when present")
+	_, err := Init(dir, "v2")
+	if err == nil || !strings.Contains(err.Error(), "bonsai update") {
+		t.Fatalf("rerun error = %v, want a pointer at bonsai update", err)
 	}
 	if after := snapshotTree(t, dir); !reflect.DeepEqual(before, after) {
-		t.Error("rerun with the same version changed the tree")
-	}
-
-	// A different version rewrites only the manifest's version field.
-	if _, err := Init(dir, "v2"); err != nil {
-		t.Fatalf("Init with new version: %v", err)
-	}
-	m := readManifest(t, dir)
-	if m.Version != "v2" {
-		t.Errorf("manifest version = %q, want v2", m.Version)
-	}
-	for _, f := range m.Files {
-		if got := diskSum(t, dir, f.Path); got != f.SHA256 {
-			t.Errorf("manifest sha256 for %s does not match the installed file after rerun", f.Path)
-		}
-	}
-	data, err := os.ReadFile(foreign)
-	if err != nil || string(data) != "mine\n" {
-		t.Errorf("foreign file = %q (%v), want it untouched", data, err)
+		t.Error("refused rerun changed the tree")
 	}
 }
 

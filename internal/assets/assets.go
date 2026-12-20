@@ -76,8 +76,12 @@ func sha256File(fsys fs.FS, path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return sha256Hex(data), nil
+}
+
+func sha256Hex(data []byte) string {
 	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:]), nil
+	return hex.EncodeToString(sum[:])
 }
 
 // HarnessMarker is the AGENTS.md heading line that marks the harness block.

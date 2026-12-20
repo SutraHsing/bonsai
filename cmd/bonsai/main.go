@@ -23,6 +23,7 @@ const rootUsage = `usage: bonsai <command> [args]
 
 commands:
   init    install the workflow assets into the current directory
+  update  sync installed assets against .bonsai/assets.json
   task    task lifecycle: new, list, status, advance`
 
 const taskUsage = `usage: bonsai task <command> [args]
@@ -47,10 +48,21 @@ func main() {
 	}
 
 	if err := run(flag.Args()); err != nil {
+		var ec *exitError
+		if errors.As(err, &ec) { // output already printed (conflict report)
+			os.Exit(ec.code)
+		}
 		fmt.Fprintln(os.Stderr, "bonsai:", err)
 		os.Exit(1)
 	}
 }
+
+// exitError carries a non-zero exit whose report has already been printed by
+// the command (the update conflict summary) — main exits with the code
+// instead of re-printing the message with the bonsai: error prefix.
+type exitError struct{ code int }
+
+func (e *exitError) Error() string { return fmt.Sprintf("exit code %d", e.code) }
 
 func run(args []string) error {
 	if len(args) == 0 {
@@ -59,6 +71,8 @@ func run(args []string) error {
 	switch args[0] {
 	case "init":
 		return runInit(args[1:])
+	case "update":
+		return runUpdate(args[1:])
 	case "task":
 		return runTask(args[1:])
 	default:
@@ -99,6 +113,49 @@ func runInit(args []string) error {
 	return nil
 }
 
+// runUpdate syncs the installed assets against the .bonsai/assets.json
+// baseline — init's counterpart for an already initialized project. A clean
+// sync exits 0; conflicts are reported as the final output line and exit 1.
+func runUpdate(args []string) error {
+	fset := cmdFlagSet("update", "usage: bonsai update [--force]")
+	force := fset.Bool("force", false, "overwrite conflicting local changes")
+	if err := fset.Parse(args); err != nil {
+		return err
+	}
+	if fset.NArg() > 0 {
+		return errors.New("usage: bonsai update [--force]")
+	}
+	dir, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	files, err := assets.Manifest()
+	if err != nil {
+		return err
+	}
+	res, err := assets.Update(dir, version, assets.FS(), files, assets.HarnessBlock(), *force)
+	if err != nil {
+		return err
+	}
+	for _, f := range res.Files {
+		fmt.Println(f.Path)
+	}
+	for _, p := range res.Removed {
+		fmt.Printf("- %s\n", p)
+	}
+	fmt.Printf("AGENTS.md: harness block %s\n", res.Agents)
+	fmt.Printf("manifest: %s (version %s)\n", filepath.Join(".bonsai", "assets.json"), version)
+	if n := len(res.Conflicts); n > 0 {
+		noun := "conflicts"
+		if n == 1 {
+			noun = "conflict"
+		}
+		fmt.Printf("\n%d %s (use --force to overwrite): %s\n", n, noun, strings.Join(res.Conflicts, ", "))
+		return &exitError{code: 1}
+	}
+	return nil
+}
+
 func runTask(args []string) error {
 	if len(args) == 0 {
 		return errors.New(taskUsage)
@@ -120,7 +177,8 @@ func runTask(args []string) error {
 	}
 }
 
-// cmdFlagSet builds one FlagSet per subcommand; none take flags yet.
+// cmdFlagSet builds one FlagSet per subcommand; update is the only one with
+// a flag (--force).
 func cmdFlagSet(name, usage string) *flag.FlagSet {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.Usage = func() { fmt.Fprintln(fs.Output(), usage) }
