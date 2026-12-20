@@ -546,7 +546,7 @@ func TestUpdateCleanSync(t *testing.T) {
 
 // TestUpdateAgentRename covers the upgrade across the subagent rename: an
 // install whose baseline lists the two old agent files unmodified loses both
-// as retired assets and gains bonsai-implementer.md / bonsai-reviewer.md from
+// as retired assets and gains bonsai-coder.md / bonsai-reviewer.md from
 // the real embedded set. The old baseline is the embedded baseline minus the
 // renamed files, plus the two old agent entries.
 func TestUpdateAgentRename(t *testing.T) {
@@ -563,8 +563,8 @@ func TestUpdateAgentRename(t *testing.T) {
 	oldAgentPath := func(name string) string { return ".claude/agents/bonsai-" + name + ".md" }
 	oldAgents := []string{oldAgentPath("code"), oldAgentPath("check")}
 	newAgents := map[string]bool{
-		".claude/agents/bonsai-implementer.md": true,
-		".claude/agents/bonsai-reviewer.md":    true,
+		".claude/agents/bonsai-coder.md":    true,
+		".claude/agents/bonsai-reviewer.md": true,
 	}
 
 	var base []File
@@ -613,7 +613,7 @@ func TestUpdateAgentRename(t *testing.T) {
 		written = append(written, f.Path)
 	}
 	sort.Strings(written)
-	wantWritten := []string{".claude/agents/bonsai-implementer.md", ".claude/agents/bonsai-reviewer.md"}
+	wantWritten := []string{".claude/agents/bonsai-coder.md", ".claude/agents/bonsai-reviewer.md"}
 	if !reflect.DeepEqual(written, wantWritten) {
 		t.Errorf("Files = %v, want %v", written, wantWritten)
 	}

@@ -2,9 +2,9 @@
 
 The coding agent on this project is harnessed by Bonsai.
 
-A Bonsai task runs through four phase skills: `bonsai-plan` → `bonsai-implement` → `bonsai-review` → `bonsai-finish`.
+A Bonsai task runs through four phase skills: `bonsai-plan` → `bonsai-code` → `bonsai-review` → `bonsai-finish`.
 
-A task's status (in `.bonsai/tasks/*/task.json`: planning → implementing → reviewing → finishing → finished) is its lifecycle.
+A task's status (in `.bonsai/tasks/*/task.json`: planning → coding → reviewing → finishing → finished) is its lifecycle.
 A session works on at most one unfinished task at a time; `/bonsai-start` establishes it,
 by picking an existing unfinished task, or by starting a new one.
 With no task, discuss the idea; offer to start a task at the end, only on a clear yes.

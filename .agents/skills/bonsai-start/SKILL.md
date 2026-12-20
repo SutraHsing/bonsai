@@ -15,7 +15,7 @@ The session's entry into the bonsai workflow.
    | status | phase skill |
    |---|---|
    | `planning` | bonsai-plan |
-   | `implementing` | bonsai-implement |
+   | `coding` | bonsai-code |
    | `reviewing` | bonsai-review |
    | `finishing` | bonsai-finish |
 

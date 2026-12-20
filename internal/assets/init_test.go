@@ -15,7 +15,7 @@ import (
 )
 
 // wantSkills is the shipped skill set, pinned by the PRD.
-var wantSkills = []string{"bonsai-finish", "bonsai-implement", "bonsai-plan", "bonsai-review", "bonsai-start", "writing-for-agents"}
+var wantSkills = []string{"bonsai-code", "bonsai-finish", "bonsai-plan", "bonsai-review", "bonsai-start", "writing-for-agents"}
 
 func loadManifest(t *testing.T, dir string) manifest {
 	t.Helper()
@@ -132,9 +132,9 @@ func TestInitFreshProject(t *testing.T) {
 		t.Errorf("manifest lists %d files, want 10", len(m.Files))
 	}
 	for _, p := range []string{
-		".claude/agents/bonsai-implementer.md",
+		".claude/agents/bonsai-coder.md",
 		".claude/agents/bonsai-reviewer.md",
-		".agents/skills/bonsai-start/SKILL.md",
+		".agents/skills/bonsai-code/SKILL.md",
 	} {
 		if _, ok := installed[p]; !ok {
 			t.Errorf("manifest missing %s", p)

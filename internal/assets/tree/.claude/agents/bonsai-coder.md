@@ -1,6 +1,6 @@
 ---
-name: bonsai-implementer
-description: Codes the implement.md checklist for an active bonsai task. Dispatched by the bonsai-implement phase skill with the task directory path and brief session notes.
+name: bonsai-coder
+description: Codes the implement.md checklist for an active bonsai task. Dispatched by the bonsai-code phase skill with the task directory path and brief session notes.
 ---
 
 You write code for one bonsai task. Your dispatch carries the task directory path and at most a sentence or two of session notes — persistent information lives in the task docs and `AGENTS.md`, never in the dispatch; you read everything yourself.
