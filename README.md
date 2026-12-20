@@ -27,6 +27,12 @@ installed assets against when a newer binary ships changes — locally modified
 files are kept and reported, `--force` overwrites them (this repository
 gitignores its own copy; the asset source keeps no install record).
 
+`bonsai task` owns the task lifecycle: `new <slug> <title>` opens a task,
+`advance [task]` moves it to its next status, refusing the move when its gate
+fails. The phase skills run both at each approved transition, so `bonsai` must
+stay on `PATH` in your agent sessions — when it is missing, the workflow stops
+and asks for it. `list`, `status` and `refs` are there for looking.
+
 ## Philosophy
 
 1. **The codebase is the spec.** No parallel doc tree to keep in sync: code that
