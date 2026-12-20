@@ -1,0 +1,7 @@
+{
+  "status": "finished",
+  "title": "Move task opening from bonsai-plan into bonsai-start",
+  "base": "d23439b4bb875efd239814f8dd39bf4ebe00b4a8",
+  "branch": "start-opens-task",
+  "finishedAt": "2026-12-20T20:30:27+08:00"
+}
