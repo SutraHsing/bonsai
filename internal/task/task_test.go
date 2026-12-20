@@ -44,7 +44,7 @@ func addTask(t *testing.T, s *Store, name, status string, files map[string]strin
 	}
 }
 
-// gateFiles satisfies the planning→executing gate: prd and implement each
+// gateFiles satisfies the planning→implementing gate: prd and implement each
 // hold an inline ref whose file part exists in the store root.
 var gateFiles = map[string]string{
 	"prd.md":       "# PRD\n{\"ref\": \"docs/anchor.md\"}\n",
@@ -57,8 +57,8 @@ func TestAdvanceLifecycle(t *testing.T) {
 		from string
 		want string
 	}{
-		{"planning to executing", StatusPlanning, StatusExecuting},
-		{"executing to reviewing", StatusExecuting, StatusReviewing},
+		{"planning to implementing", StatusPlanning, StatusImplementing},
+		{"implementing to reviewing", StatusImplementing, StatusReviewing},
 		{"reviewing to finishing", StatusReviewing, StatusFinishing},
 		{"finishing to finished", StatusFinishing, StatusFinished},
 	}
@@ -160,8 +160,8 @@ func TestPlanningGate(t *testing.T) {
 				if err != nil {
 					t.Fatalf("Advance should pass the gate: %v", err)
 				}
-				if got.Status != StatusExecuting {
-					t.Errorf("status = %q, want %q", got.Status, StatusExecuting)
+				if got.Status != StatusImplementing {
+					t.Errorf("status = %q, want %q", got.Status, StatusImplementing)
 				}
 				return
 			}
@@ -177,7 +177,7 @@ func TestPlanningGate(t *testing.T) {
 
 func TestResolve(t *testing.T) {
 	s := newTestStore(t)
-	addTask(t, s, "11-14-foo", StatusExecuting, nil)
+	addTask(t, s, "11-14-foo", StatusImplementing, nil)
 	addTask(t, s, "11-15-foo", StatusPlanning, nil)
 	addTask(t, s, "11-16-bar", StatusFinished, nil)
 
@@ -256,7 +256,7 @@ func TestNew(t *testing.T) {
 
 func TestListSkipsArchive(t *testing.T) {
 	s := newTestStore(t)
-	addTask(t, s, "11-15-live", StatusExecuting, nil)
+	addTask(t, s, "11-15-live", StatusImplementing, nil)
 	addTask(t, s, filepath.Join("archive", "2026-11", "11-01-old"), StatusFinished, nil)
 
 	entries, err := s.List()

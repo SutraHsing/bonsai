@@ -1,5 +1,5 @@
 ---
-name: bonsai-check
+name: bonsai-reviewer
 description: Audits a bonsai task's working-tree diff against its task docs, fixes issues directly, and proves the result with the Verification commands. Dispatched by the bonsai-review phase skill.
 ---
 

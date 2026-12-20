@@ -3,6 +3,7 @@ package assets
 import (
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -540,6 +541,90 @@ func TestUpdateCleanSync(t *testing.T) {
 	}
 	if m := loadManifest(t, dir); m.Version != "v2" {
 		t.Errorf("manifest version = %q, want v2", m.Version)
+	}
+}
+
+// TestUpdateAgentRename covers the upgrade across the subagent rename: an
+// install whose baseline lists the two old agent files unmodified loses both
+// as retired assets and gains bonsai-implementer.md / bonsai-reviewer.md from
+// the real embedded set. The old baseline is the embedded baseline minus the
+// renamed files, plus the two old agent entries.
+func TestUpdateAgentRename(t *testing.T) {
+	dir := t.TempDir()
+	files, err := Manifest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := FS()
+	harness := HarnessBlock()
+
+	// Composed rather than spelled out: the retired names must not appear in
+	// the embedded asset tree or its greps.
+	oldAgentPath := func(name string) string { return ".claude/agents/bonsai-" + name + ".md" }
+	oldAgents := []string{oldAgentPath("code"), oldAgentPath("check")}
+	newAgents := map[string]bool{
+		".claude/agents/bonsai-implementer.md": true,
+		".claude/agents/bonsai-reviewer.md":    true,
+	}
+
+	var base []File
+	for _, f := range files {
+		if newAgents[f.Path] {
+			continue
+		}
+		data, err := fs.ReadFile(src, f.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeDisk(t, dir, f.Path, string(data))
+		base = append(base, f)
+	}
+	for _, path := range oldAgents {
+		data := "old agent " + path + "\n"
+		writeDisk(t, dir, path, data)
+		base = append(base, File{Path: path, SHA256: sha256Hex([]byte(data))})
+	}
+	writeBaseline(t, dir, "v1", sha256Hex([]byte(harness)), base)
+	writeDisk(t, dir, "AGENTS.md", "# Mine\n\n"+harness)
+
+	res, err := Update(dir, "v2", src, files, harness, false)
+	if err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	if len(res.Conflicts) != 0 {
+		t.Errorf("Conflicts = %v, want none", res.Conflicts)
+	}
+
+	gotRemoved := append([]string{}, res.Removed...)
+	sort.Strings(gotRemoved)
+	wantRemoved := append([]string{}, oldAgents...)
+	sort.Strings(wantRemoved)
+	if !reflect.DeepEqual(gotRemoved, wantRemoved) {
+		t.Errorf("Removed = %v, want %v", gotRemoved, wantRemoved)
+	}
+	for _, path := range wantRemoved {
+		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(path))); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("retired %s should be deleted, stat err = %v", path, err)
+		}
+	}
+
+	var written []string
+	for _, f := range res.Files {
+		written = append(written, f.Path)
+	}
+	sort.Strings(written)
+	wantWritten := []string{".claude/agents/bonsai-implementer.md", ".claude/agents/bonsai-reviewer.md"}
+	if !reflect.DeepEqual(written, wantWritten) {
+		t.Errorf("Files = %v, want %v", written, wantWritten)
+	}
+	for _, path := range wantWritten {
+		want, err := fs.ReadFile(src, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := readDisk(t, dir, path); got != string(want) {
+			t.Errorf("%s = %q, want the embedded copy", path, got)
+		}
 	}
 }
 

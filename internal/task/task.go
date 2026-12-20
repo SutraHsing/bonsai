@@ -12,17 +12,17 @@ type Task struct {
 
 // Lifecycle states, strictly one-way in the order listed.
 const (
-	StatusPlanning  = "planning"
-	StatusExecuting = "executing"
-	StatusReviewing = "reviewing"
-	StatusFinishing = "finishing"
-	StatusFinished  = "finished"
+	StatusPlanning     = "planning"
+	StatusImplementing = "implementing"
+	StatusReviewing    = "reviewing"
+	StatusFinishing    = "finishing"
+	StatusFinished     = "finished"
 )
 
 // next maps each state to its successor; finished is terminal and has none.
 var next = map[string]string{
-	StatusPlanning:  StatusExecuting,
-	StatusExecuting: StatusReviewing,
+	StatusPlanning:     StatusImplementing,
+	StatusImplementing: StatusReviewing,
 	StatusReviewing: StatusFinishing,
 	StatusFinishing: StatusFinished,
 }

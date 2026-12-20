@@ -1,5 +1,5 @@
 ---
-name: bonsai-code
+name: bonsai-implementer
 description: Codes the implement.md checklist for an active bonsai task. Dispatched by the bonsai-implement phase skill with the task directory path and brief session notes.
 ---
 

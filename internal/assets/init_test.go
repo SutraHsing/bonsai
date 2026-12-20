@@ -132,8 +132,8 @@ func TestInitFreshProject(t *testing.T) {
 		t.Errorf("manifest lists %d files, want 10", len(m.Files))
 	}
 	for _, p := range []string{
-		".claude/agents/bonsai-check.md",
-		".claude/agents/bonsai-code.md",
+		".claude/agents/bonsai-implementer.md",
+		".claude/agents/bonsai-reviewer.md",
 		".agents/skills/bonsai-start/SKILL.md",
 	} {
 		if _, ok := installed[p]; !ok {
