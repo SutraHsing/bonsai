@@ -313,6 +313,129 @@ func TestUpdateForceOverwrites(t *testing.T) {
 	}
 }
 
+// TestUpdateRetiredModifiedKept covers the retire conflict: a retired file
+// the user modified is kept and reported rather than deleted, stays reported
+// on rerun (its baseline entry is carried in the manifest), and --force then
+// removes it.
+func TestUpdateRetiredModifiedKept(t *testing.T) {
+	dir := t.TempDir()
+	src, files, content := newTestSet(t)
+	retired := ".claude/commands/start.md"
+	retiredOld := "command v1\n"
+	base := append(append([]File{}, files...),
+		File{Path: retired, SHA256: sha256Hex([]byte(retiredOld))})
+	for path, data := range content {
+		writeDisk(t, dir, path, data)
+	}
+	writeDisk(t, dir, retired, "command v1, kept locally\n")
+	writeBaseline(t, dir, "v1", sha256Hex([]byte(newHarness)), base)
+	writeDisk(t, dir, "AGENTS.md", "# Mine\n\n"+newHarness)
+
+	res, err := Update(dir, "v2", src, files, newHarness, false)
+	if err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	if !reflect.DeepEqual(res.Conflicts, []string{retired}) {
+		t.Errorf("Conflicts = %v, want [%s]", res.Conflicts, retired)
+	}
+	if len(res.Removed) != 0 || len(res.Files) != 0 {
+		t.Errorf("Removed = %v, Files = %v; want both empty", res.Removed, res.Files)
+	}
+	if got := readDisk(t, dir, retired); got != "command v1, kept locally\n" {
+		t.Errorf("retired modified file = %q, want it kept", got)
+	}
+	m := loadManifest(t, dir)
+	if len(m.Files) != len(files)+1 {
+		t.Fatalf("manifest lists %d files, want the new set plus the carried conflict", len(m.Files))
+	}
+	var carried *File
+	for i := range m.Files {
+		if m.Files[i].Path == retired {
+			carried = &m.Files[i]
+		}
+	}
+	if carried == nil || carried.SHA256 != sha256Hex([]byte(retiredOld)) {
+		t.Errorf("carried retired entry = %+v, want the baseline file with sha %s", carried, sha256Hex([]byte(retiredOld)))
+	}
+
+	// A rerun keeps reporting the conflict; nothing is deleted without --force.
+	res, err = Update(dir, "v2", src, files, newHarness, false)
+	if err != nil {
+		t.Fatalf("rerun Update: %v", err)
+	}
+	if !reflect.DeepEqual(res.Conflicts, []string{retired}) {
+		t.Errorf("rerun Conflicts = %v, want [%s]", res.Conflicts, retired)
+	}
+	if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(retired))); err != nil {
+		t.Errorf("retired modified file should still exist after rerun: %v", err)
+	}
+
+	res, err = Update(dir, "v2", src, files, newHarness, true)
+	if err != nil {
+		t.Fatalf("Update --force: %v", err)
+	}
+	if len(res.Conflicts) != 0 {
+		t.Errorf("force Conflicts = %v, want none", res.Conflicts)
+	}
+	if !reflect.DeepEqual(res.Removed, []string{retired}) {
+		t.Errorf("force Removed = %v, want [%s]", res.Removed, retired)
+	}
+	if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(retired))); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("retired file should be deleted under --force, stat err = %v", err)
+	}
+	if m := loadManifest(t, dir); len(m.Files) != len(files) {
+		t.Errorf("manifest after force lists %d files, want the new set only", len(m.Files))
+	}
+}
+
+// TestUpdateDeletedBaselineFile covers the safe default for a managed file
+// removed from disk: without --force it is reported as a conflict and not
+// silently reinstalled, the conflict persists on rerun, and --force restores
+// the file.
+func TestUpdateDeletedBaselineFile(t *testing.T) {
+	dir := t.TempDir()
+	src, files, content := newTestSet(t)
+	installTestSet(t, dir, files, content, sha256Hex([]byte(newHarness)))
+	writeDisk(t, dir, "AGENTS.md", "# Mine\n\n"+newHarness)
+	gone := ".claude/agents/worker.md"
+	if err := os.Remove(filepath.Join(dir, filepath.FromSlash(gone))); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, attempt := range []string{"first", "rerun"} {
+		res, err := Update(dir, "v2", src, files, newHarness, false)
+		if err != nil {
+			t.Fatalf("%s Update: %v", attempt, err)
+		}
+		if !reflect.DeepEqual(res.Conflicts, []string{gone}) {
+			t.Errorf("%s Conflicts = %v, want [%s]", attempt, res.Conflicts, gone)
+		}
+		if len(res.Files) != 0 || len(res.Removed) != 0 {
+			t.Errorf("%s wrote/removed files: Files = %v, Removed = %v", attempt, res.Files, res.Removed)
+		}
+		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(gone))); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s: deleted file should stay absent, stat err = %v", attempt, err)
+		}
+	}
+
+	res, err := Update(dir, "v2", src, files, newHarness, true)
+	if err != nil {
+		t.Fatalf("Update --force: %v", err)
+	}
+	if len(res.Conflicts) != 0 {
+		t.Errorf("force Conflicts = %v, want none", res.Conflicts)
+	}
+	if len(res.Files) != 1 || res.Files[0].Path != gone {
+		t.Errorf("force Files = %v, want [%s]", res.Files, gone)
+	}
+	if got := readDisk(t, dir, gone); got != content[gone] {
+		t.Errorf("restored file = %q, want %q", got, content[gone])
+	}
+	if res, err := Update(dir, "v2", src, files, newHarness, false); err != nil || len(res.Conflicts) != 0 {
+		t.Errorf("update after force = %v (conflicts %v), want clean", err, res.Conflicts)
+	}
+}
+
 // TestUpdateForeignUntouched covers what update never claims: files and
 // links it did not install — including a user skill linked the bonsai way
 // but absent from the baseline.

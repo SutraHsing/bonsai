@@ -21,8 +21,10 @@ import (
 // deleted when unmodified. The AGENTS.md harness block gets the same
 // treatment via its recorded hash, spliced in without touching the bytes
 // around it. assets.json is rewritten to describe the intended new state:
-// synced files stop looking modified, conflicted ones keep conflicting until
-// forced or reverted.
+// synced files stop looking modified and conflicted live files keep
+// conflicting until forced or brought to the new content. A retired file kept
+// on conflict stays in the manifest at its baseline hash, so later runs keep
+// reporting it — and --force removes it — until resolved.
 func Update(dir, version string, src fs.FS, files []File, harness string, force bool) (Result, error) {
 	var res Result
 
@@ -61,6 +63,7 @@ func Update(dir, version string, src fs.FS, files []File, harness string, force 
 		res.Files = append(res.Files, f)
 	}
 
+	var carried []File
 	for _, f := range base.Files {
 		if live[f.Path] {
 			continue // retired by this set
@@ -75,6 +78,7 @@ func Update(dir, version string, src fs.FS, files []File, harness string, force 
 		}
 		if disk != f.SHA256 && !force {
 			res.Conflicts = append(res.Conflicts, f.Path) // keep the modified copy
+			carried = append(carried, f)                  // ...and its baseline entry
 			continue
 		}
 		if err := os.Remove(path); err != nil {
@@ -99,7 +103,8 @@ func Update(dir, version string, src fs.FS, files []File, harness string, force 
 		res.Conflicts = append(res.Conflicts, "AGENTS.md")
 	}
 
-	if err := writeManifest(dir, version, sha256Hex([]byte(harness)), files); err != nil {
+	next := append(append([]File{}, files...), carried...)
+	if err := writeManifest(dir, version, sha256Hex([]byte(harness)), next); err != nil {
 		return res, err
 	}
 	return res, nil
