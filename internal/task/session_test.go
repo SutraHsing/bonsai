@@ -128,6 +128,42 @@ func TestSessionIDWhitelist(t *testing.T) {
 	}
 }
 
+// TestPlainTaskDir pins what counts as a task directory name: one path
+// element on this system, and not the archive.
+func TestPlainTaskDir(t *testing.T) {
+	for _, name := range []string{"", ".", "..", "archive", "a/b", "../x", "archive/2026-11/11-01-old", "a\x00b", "\x00"} {
+		if plainTaskDir(name) {
+			t.Errorf("plainTaskDir(%q) = true, want false", name)
+		}
+	}
+	for _, name := range []string{"12-20-demo", "12-20-archive", "archive-2026", "a.b", "a b", ".hidden", "..dots", "end..", "ü", "-", "a:b"} {
+		if !plainTaskDir(name) {
+			t.Errorf("plainTaskDir(%q) = false, want true", name)
+		}
+	}
+	// A backslash separates paths on some systems and names on the others;
+	// either way the predicate agrees with the file system it runs on.
+	if got, want := plainTaskDir(`a\b`), !os.IsPathSeparator('\\'); got != want {
+		t.Errorf(`plainTaskDir("a\b") = %v, want %v`, got, want)
+	}
+}
+
+// TestNewNamesArePlainTaskDirs holds the two definitions together: every
+// directory name New can produce is a plain task directory name, so a record
+// written for it is followed.
+func TestNewNamesArePlainTaskDirs(t *testing.T) {
+	s := newTestStore(t)
+	for _, slug := range []string{"demo", "archive", "a.b", "..dots", "end..", ".hidden", "a b", "a-b_c", "ü", "-"} {
+		name, err := s.New(slug, "a title")
+		if err != nil {
+			t.Fatalf("New(%q): %v", slug, err)
+		}
+		if !plainTaskDir(name) {
+			t.Errorf("New(%q) made %q, which plainTaskDir rejects", slug, name)
+		}
+	}
+}
+
 // TestResolveSession covers the source order and the prefix rule: the first
 // valid id wins, an invalid source falls through to the next, and the
 // environment's platform prefixes the record only for the environment's id.
@@ -315,6 +351,31 @@ func TestLookupBindingNames(t *testing.T) {
 		})
 	}
 
+	// What List lists, Resolve resolves and Bind records, the lookup honors: a
+	// backslash is part of a name wherever it is no path separator, so a
+	// hand-made directory carrying one binds like any other.
+	t.Run("a name holding a backslash, where it separates nothing", func(t *testing.T) {
+		if os.IsPathSeparator('\\') {
+			t.Skip("a backslash is a path separator on this system")
+		}
+		s := newTestStore(t)
+		addTask(t, s, `12-20-we\ird`, StatusPlanning, nil)
+		name, err := s.Resolve(`we\ird`) // what `bonsai task bind 'we\ird'` resolves to
+		if err != nil {
+			t.Fatalf("Resolve: %v", err)
+		}
+		if err := s.Bind(name, platformZCode, "sess_a"); err != nil {
+			t.Fatalf("Bind: %v", err)
+		}
+		got, err := s.LookupBinding(platformZCode, "sess_a")
+		if err != nil || got != name {
+			t.Errorf("LookupBinding = %q, %v; want %q, the task bind just recorded", got, err, name)
+		}
+		if !sessionExists(s, "zcode-sess_a.json") {
+			t.Error("the record of a task the store lists was deleted")
+		}
+	})
+
 	t.Run("no record", func(t *testing.T) {
 		s := newTestStore(t)
 		addTask(t, s, "12-20-demo", StatusPlanning, nil)
@@ -394,6 +455,10 @@ func TestLookupBindingStale(t *testing.T) {
 				t.Fatal(err)
 			}
 			writeSession(t, s, "zcode-sess_a.json", "{\n  \"task\": \"../outside\"\n}\n")
+		}},
+		{name: "record's task name holds a NUL, which no file system lets name a directory", status: StatusPlanning, breakTask: func(t *testing.T, s *Store) {
+			// The JSON escape, so the record parses and the NUL lands in the name.
+			writeSession(t, s, "zcode-sess_a.json", "{\n  \"task\": \"12-20\\u0000demo\"\n}\n")
 		}},
 	}
 	for _, tt := range tests {

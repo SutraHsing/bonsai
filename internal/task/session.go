@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 // The platforms a binding record's file name is prefixed with; an
@@ -207,13 +206,31 @@ func (s *Store) lookupBinding(prefix, id string) (string, Task, error) {
 	return "", Task{}, nil
 }
 
+// plainTaskDir reports whether name can be that of a task directory directly
+// under .bonsai/tasks — the names List lists, and so the only names a record
+// may hold: Bind records what Resolve picks from that list, and a record the
+// lookup will not follow is never written. One path element: no NUL and none
+// of this system's path separators, a backslash being a name character
+// wherever it separates nothing. And not the archive, which List skips.
+func plainTaskDir(name string) bool {
+	if name == "" || name == "." || name == ".." || name == "archive" {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		if name[i] == 0 || os.IsPathSeparator(name[i]) {
+			return false
+		}
+	}
+	return true
+}
+
 // liveBinding reads the task a record at path names. A name that is not a
-// plain task directory name — empty, a path, the archive — names no task this
-// store lists, so it is not followed out of .bonsai/tasks. No task directory
-// means the record is stale and removed; a finished task the same. A task.json
-// that will not parse leaves the record alone.
+// plain task directory name (plainTaskDir) names no task this store lists,
+// so the record is stale like one whose directory is gone — removed, and not
+// followed out of .bonsai/tasks. A finished task the same. A task.json that
+// will not parse leaves the record alone.
 func (s *Store) liveBinding(path, name string) (string, Task, error) {
-	if name == "" || name == "." || name == ".." || name == "archive" || strings.ContainsAny(name, `/\`) {
+	if !plainTaskDir(name) {
 		return "", Task{}, os.Remove(path)
 	}
 	data, err := os.ReadFile(s.file(name))
