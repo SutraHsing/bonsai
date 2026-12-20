@@ -19,12 +19,13 @@ type Link struct {
 
 // Result reports one Init or Update pass, for the caller's summary output.
 type Result struct {
-	Files     []File   // version-managed asset files written (Init: the whole manifest; Update: the ones needing a write)
-	Links     []Link   // skill symlinks under .claude/skills
-	Agents    string   // what happened to AGENTS.md: created, appended, updated, unchanged, or skipped (Update conflict)
-	CLAUDE    bool     // whether CLAUDE.md was linked to AGENTS.md (Init only)
-	Removed   []string // asset files Update deleted (retired and unmodified)
-	Conflicts []string // paths Update left alone as differing from the baseline; --force overwrites
+	Files     []File     // version-managed asset files written (Init: the whole manifest; Update: the ones needing a write)
+	Links     []Link     // skill symlinks under .claude/skills
+	Agents    string     // what happened to AGENTS.md: created, appended, updated, unchanged, or skipped (Update conflict)
+	CLAUDE    bool       // whether CLAUDE.md was linked to AGENTS.md (Init only)
+	Removed   []string   // asset files Update deleted (retired and unmodified)
+	Conflicts []string   // paths Update left alone as differing from the baseline; --force overwrites
+	Platforms []Platform // platforms installed (Init: selected; Update: effective)
 }
 
 // Init installs the workflow assets into dir, the target project root.
@@ -36,7 +37,7 @@ type Result struct {
 // Init refuses to run over an existing install record: rerunning would
 // rewrite user-modified assets without asking. bonsai update is the sync
 // path for an installed project.
-func Init(dir, version string) (Result, error) {
+func Init(dir, version string, platforms []Platform) (Result, error) {
 	var res Result
 
 	if _, err := os.Stat(filepath.Join(dir, ".bonsai", "assets.json")); err == nil {
@@ -45,14 +46,23 @@ func Init(dir, version string) (Result, error) {
 		return res, err
 	}
 
+	platforms, err := canonicalPlatforms(platforms)
+	if err != nil {
+		return res, err
+	}
+	if len(platforms) == 0 {
+		return res, errors.New("at least one platform is required")
+	}
+
 	if err := os.MkdirAll(filepath.Join(dir, ".bonsai", "tasks"), 0o755); err != nil {
 		return res, err
 	}
 
-	files, err := Manifest()
+	all, err := Manifest()
 	if err != nil {
 		return res, err
 	}
+	files := FilterFiles(all, platforms)
 	fsys := FS()
 	for _, f := range files {
 		data, err := fs.ReadFile(fsys, f.Path)
@@ -64,21 +74,26 @@ func Init(dir, version string) (Result, error) {
 		}
 	}
 	res.Files = files
+	res.Platforms = platforms
 
-	links, err := linkSkills(dir)
-	if err != nil {
-		return res, err
+	if hasPlatform(platforms, PlatformClaude) {
+		links, err := linkSkills(dir)
+		if err != nil {
+			return res, err
+		}
+		res.Links = links
 	}
-	res.Links = links
 
 	if res.Agents, err = applyHarnessBlock(dir); err != nil {
 		return res, err
 	}
-	if res.CLAUDE, err = linkCLAUDE(dir); err != nil {
-		return res, err
+	if hasPlatform(platforms, PlatformClaude) {
+		if res.CLAUDE, err = linkCLAUDE(dir); err != nil {
+			return res, err
+		}
 	}
 
-	if err := writeManifest(dir, version, sha256Hex([]byte(HarnessBlock())), files); err != nil {
+	if err := writeManifest(dir, version, sha256Hex([]byte(HarnessBlock())), platforms, files); err != nil {
 		return res, err
 	}
 	return res, nil
@@ -199,13 +214,18 @@ func ensureSymlink(path, target string) error {
 // conflicts on update instead of being overwritten. Symlinks are absent on
 // purpose: init and update rebuild them, they are not versioned.
 type manifest struct {
-	Version string `json:"version"`
-	Harness string `json:"harness"`
-	Files   []File `json:"files"`
+	Version   string   `json:"version"`
+	Harness   string   `json:"harness"`
+	Platforms []string `json:"platforms,omitempty"`
+	Files     []File   `json:"files"`
 }
 
-func writeManifest(dir, version, harness string, files []File) error {
-	data, err := json.MarshalIndent(manifest{Version: version, Harness: harness, Files: files}, "", "  ")
+func writeManifest(dir, version, harness string, platforms []Platform, files []File) error {
+	names := make([]string, len(platforms))
+	for i, p := range platforms {
+		names[i] = string(p)
+	}
+	data, err := json.MarshalIndent(manifest{Version: version, Harness: harness, Platforms: names, Files: files}, "", "  ")
 	if err != nil {
 		return err
 	}

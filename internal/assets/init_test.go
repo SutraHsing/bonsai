@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -90,7 +91,7 @@ func snapshotTree(t *testing.T, dir string) map[string]string {
 // set, a manifest that matches it file for file, and the entry links.
 func TestInitFreshProject(t *testing.T) {
 	dir := t.TempDir()
-	res, err := Init(dir, "vtest")
+	res, err := Init(dir, "vtest", AllPlatforms)
 	if err != nil {
 		t.Fatalf("Init: %v", err)
 	}
@@ -125,15 +126,27 @@ func TestInitFreshProject(t *testing.T) {
 			t.Errorf("%s missing from the manifest or differing from the embedded copy", f.Path)
 		}
 	}
-	// 10 files: 8 under .agents/skills (five phase/entry skills plus the
-	// writing-for-agents trio), 2 under .claude/agents. The start command
-	// is gone; the bonsai-start skill is its replacement.
-	if len(m.Files) != 10 {
-		t.Errorf("manifest lists %d files, want 10", len(m.Files))
+	// 16 files: 8 under .agents/skills (five phase/entry skills plus the
+	// writing-for-agents trio), plus the two agents rendered for each of the
+	// four platforms.
+	if len(m.Files) != 16 {
+		t.Errorf("manifest lists %d files, want 16", len(m.Files))
+	}
+	if got, want := m.Platforms, []string{"claude", "opencode", "codex", "zcode"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("manifest platforms = %v, want %v", got, want)
+	}
+	if !reflect.DeepEqual(res.Platforms, AllPlatforms) {
+		t.Errorf("res.Platforms = %v, want %v", res.Platforms, AllPlatforms)
 	}
 	for _, p := range []string{
 		".claude/agents/bonsai-coder.md",
 		".claude/agents/bonsai-reviewer.md",
+		".opencode/agents/bonsai-coder.md",
+		".opencode/agents/bonsai-reviewer.md",
+		".codex/agents/bonsai-coder.toml",
+		".codex/agents/bonsai-reviewer.toml",
+		".zcode/agents/bonsai-coder.md",
+		".zcode/agents/bonsai-reviewer.md",
 		".agents/skills/bonsai-code/SKILL.md",
 	} {
 		if _, ok := installed[p]; !ok {
@@ -175,6 +188,62 @@ func TestInitFreshProject(t *testing.T) {
 	}
 }
 
+// TestInitPlatformSubset installs only shared assets plus the chosen
+// platforms: no Claude artifacts, links, or CLAUDE.md, and a manifest that
+// records exactly those platforms and files.
+func TestInitPlatformSubset(t *testing.T) {
+	dir := t.TempDir()
+	res, err := Init(dir, "vtest", []Platform{PlatformCodex, PlatformOpenCode})
+	if err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	wantPlatforms := []Platform{PlatformOpenCode, PlatformCodex}
+	if !reflect.DeepEqual(res.Platforms, wantPlatforms) {
+		t.Errorf("res.Platforms = %v, want %v", res.Platforms, wantPlatforms)
+	}
+	if len(res.Links) != 0 || res.CLAUDE {
+		t.Errorf("Links = %v, CLAUDE = %v; want no Claude links", res.Links, res.CLAUDE)
+	}
+	for _, rel := range []string{".claude", "CLAUDE.md", ".zcode"} {
+		if _, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(rel))); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s should not exist, lstat err = %v", rel, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "AGENTS.md")); err != nil {
+		t.Errorf("AGENTS.md should exist: %v", err)
+	}
+
+	m := loadManifest(t, dir)
+	if got, want := m.Platforms, []string{"opencode", "codex"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("manifest platforms = %v, want %v", got, want)
+	}
+	installed := map[string]bool{}
+	for _, f := range m.Files {
+		installed[f.Path] = true
+		if got := diskSum(t, dir, f.Path); got != f.SHA256 {
+			t.Errorf("manifest sha256 for %s does not match the installed file", f.Path)
+		}
+		if p, ok := PlatformOf(f.Path); ok && p != PlatformOpenCode && p != PlatformCodex {
+			t.Errorf("manifest lists %s from unselected platform %s", f.Path, p)
+		}
+	}
+	for _, p := range []string{
+		".agents/skills/bonsai-code/SKILL.md",
+		".opencode/agents/bonsai-coder.md",
+		".opencode/agents/bonsai-reviewer.md",
+		".codex/agents/bonsai-coder.toml",
+		".codex/agents/bonsai-reviewer.toml",
+	} {
+		if !installed[p] {
+			t.Errorf("manifest missing %s", p)
+		}
+	}
+	// 8 shared skill files + 2 opencode + 2 codex.
+	if len(m.Files) != 12 {
+		t.Errorf("manifest lists %d files, want 12", len(m.Files))
+	}
+}
+
 // TestInitAgentsMD covers AC 3: the three states of a pre-existing
 // AGENTS.md, with non-bonsai content preserved verbatim.
 func TestInitAgentsMD(t *testing.T) {
@@ -203,7 +272,7 @@ func TestInitAgentsMD(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			res, err := Init(dir, "vtest")
+			res, err := Init(dir, "vtest", AllPlatforms)
 			if err != nil {
 				t.Fatalf("Init: %v", err)
 			}
@@ -228,7 +297,7 @@ func TestInitCLAUDE(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "CLAUDE.md"), []byte("custom\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		res, err := Init(dir, "vtest")
+		res, err := Init(dir, "vtest", AllPlatforms)
 		if err != nil {
 			t.Fatalf("Init: %v", err)
 		}
@@ -249,7 +318,7 @@ func TestInitCLAUDE(t *testing.T) {
 		if err := os.Symlink("docs/AGENT.md", filepath.Join(dir, "CLAUDE.md")); err != nil {
 			t.Fatal(err)
 		}
-		res, err := Init(dir, "vtest")
+		res, err := Init(dir, "vtest", AllPlatforms)
 		if err != nil {
 			t.Fatalf("Init: %v", err)
 		}
@@ -267,7 +336,7 @@ func TestInitCLAUDE(t *testing.T) {
 // not even files it would otherwise own, and never a foreign file.
 func TestInitRefusesRerun(t *testing.T) {
 	dir := t.TempDir()
-	if _, err := Init(dir, "vtest"); err != nil {
+	if _, err := Init(dir, "vtest", AllPlatforms); err != nil {
 		t.Fatalf("first Init: %v", err)
 	}
 	foreign := filepath.Join(dir, ".agents", "skills", "mine", "SKILL.md")
@@ -279,7 +348,7 @@ func TestInitRefusesRerun(t *testing.T) {
 	}
 	before := snapshotTree(t, dir)
 
-	_, err := Init(dir, "v2")
+	_, err := Init(dir, "v2", AllPlatforms)
 	if err == nil || !strings.Contains(err.Error(), "bonsai update") {
 		t.Fatalf("rerun error = %v, want a pointer at bonsai update", err)
 	}
@@ -292,7 +361,7 @@ func TestInitRefusesRerun(t *testing.T) {
 // discoverable and `bonsai task list` runs against an empty store.
 func TestInitTaskListRuns(t *testing.T) {
 	dir := t.TempDir()
-	if _, err := Init(dir, "vtest"); err != nil {
+	if _, err := Init(dir, "vtest", AllPlatforms); err != nil {
 		t.Fatalf("Init: %v", err)
 	}
 	t.Chdir(dir)

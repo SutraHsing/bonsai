@@ -2,13 +2,17 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/SutraHsing/bonsai/internal/assets"
 	"github.com/SutraHsing/bonsai/internal/task"
@@ -80,21 +84,128 @@ func run(args []string) error {
 	}
 }
 
+const (
+	initUsage   = "usage: bonsai init [--platform claude,opencode,codex,zcode|all]"
+	updateUsage = "usage: bonsai update [--force] [--platform claude,opencode,codex,zcode|all]"
+)
+
+// platformFlag collects repeated --platform values.
+type platformFlag []string
+
+func (p *platformFlag) String() string { return strings.Join(*p, ",") }
+
+func (p *platformFlag) Set(v string) error {
+	*p = append(*p, v)
+	return nil
+}
+
+func joinPlatforms(platforms []assets.Platform) string {
+	names := make([]string, len(platforms))
+	for i, p := range platforms {
+		names[i] = string(p)
+	}
+	return strings.Join(names, ", ")
+}
+
+func platformLabel(p assets.Platform) string {
+	switch p {
+	case assets.PlatformClaude:
+		return "Claude Code"
+	case assets.PlatformOpenCode:
+		return "OpenCode"
+	case assets.PlatformCodex:
+		return "Codex"
+	case assets.PlatformZCode:
+		return "ZCode"
+	}
+	return string(p)
+}
+
+// platformNumber reports a 1-based menu choice; ok is false for non-numeric
+// tokens.
+func platformNumber(tok string) (int, bool) {
+	if tok == "" {
+		return 0, false
+	}
+	for _, r := range tok {
+		if r < '0' || r > '9' {
+			return 0, false
+		}
+	}
+	n, _ := strconv.Atoi(tok)
+	return n, true
+}
+
+// selectPlatforms resolves --platform values, or prompts on stdin for a line
+// selection (blank/all = all, otherwise menu numbers or platform IDs).
+func selectPlatforms(raw []string, stdin io.Reader) ([]assets.Platform, error) {
+	if len(raw) > 0 {
+		return assets.ParsePlatforms(raw)
+	}
+	if stdin == nil {
+		stdin = strings.NewReader("")
+	}
+	fmt.Println("Select platforms to install:")
+	for i, p := range assets.AllPlatforms {
+		fmt.Printf("  %d) %s (%s)\n", i+1, p, platformLabel(p))
+	}
+	fmt.Print("Platforms [all]: ")
+	line, err := bufio.NewReader(stdin).ReadString('\n')
+	if err != nil && err != io.EOF {
+		return nil, err
+	}
+	input := strings.TrimSpace(line)
+	if input == "" {
+		if err == io.EOF {
+			return nil, errors.New("no platform selected: pass --platform claude,opencode,codex,zcode or --platform all")
+		}
+		return assets.ParsePlatforms([]string{"all"})
+	}
+	tokens := strings.FieldsFunc(input, func(r rune) bool {
+		return r == ',' || unicode.IsSpace(r)
+	})
+	if len(tokens) == 0 {
+		return nil, errors.New("no platform selected: pass --platform claude,opencode,codex,zcode or --platform all")
+	}
+	values := make([]string, 0, len(tokens))
+	for _, tok := range tokens {
+		if n, ok := platformNumber(tok); ok {
+			if n < 1 || n > len(assets.AllPlatforms) {
+				return nil, fmt.Errorf("invalid platform number %q (choose 1-%d or: claude, opencode, codex, zcode)", tok, len(assets.AllPlatforms))
+			}
+			values = append(values, string(assets.AllPlatforms[n-1]))
+			continue
+		}
+		values = append(values, tok)
+	}
+	return assets.ParsePlatforms(values)
+}
+
 // runInit installs the workflow assets into the current directory — the
 // command that establishes a project's .bonsai, so no root is looked up.
 func runInit(args []string) error {
-	fs := cmdFlagSet("init", "usage: bonsai init")
+	return runInitWith(args, os.Stdin)
+}
+
+func runInitWith(args []string, stdin io.Reader) error {
+	fs := cmdFlagSet("init", initUsage)
+	var raw platformFlag
+	fs.Var(&raw, "platform", "platforms to install (comma-separated or all; repeatable)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if fs.NArg() > 0 {
-		return errors.New("usage: bonsai init")
+		return errors.New(initUsage)
+	}
+	platforms, err := selectPlatforms(raw, stdin)
+	if err != nil {
+		return err
 	}
 	dir, err := os.Getwd()
 	if err != nil {
 		return err
 	}
-	res, err := assets.Init(dir, version)
+	res, err := assets.Init(dir, version, platforms)
 	if err != nil {
 		return err
 	}
@@ -109,6 +220,7 @@ func runInit(args []string) error {
 		fmt.Println("CLAUDE.md -> AGENTS.md")
 	}
 	fmt.Printf("manifest: %s (version %s)\n", filepath.Join(".bonsai", "assets.json"), version)
+	fmt.Printf("platforms: %s\n", joinPlatforms(res.Platforms))
 	fmt.Println("\nRestart the session, then run /bonsai-start")
 	return nil
 }
@@ -117,13 +229,22 @@ func runInit(args []string) error {
 // baseline — init's counterpart for an already initialized project. A clean
 // sync exits 0; conflicts are reported as the final output line and exit 1.
 func runUpdate(args []string) error {
-	fset := cmdFlagSet("update", "usage: bonsai update [--force]")
+	fset := cmdFlagSet("update", updateUsage)
 	force := fset.Bool("force", false, "overwrite conflicting local changes")
+	var raw platformFlag
+	fset.Var(&raw, "platform", "platforms to install (comma-separated or all; repeatable)")
 	if err := fset.Parse(args); err != nil {
 		return err
 	}
 	if fset.NArg() > 0 {
-		return errors.New("usage: bonsai update [--force]")
+		return errors.New(updateUsage)
+	}
+	var platforms []assets.Platform
+	if len(raw) > 0 {
+		var err error
+		if platforms, err = assets.ParsePlatforms(raw); err != nil {
+			return err
+		}
 	}
 	dir, err := os.Getwd()
 	if err != nil {
@@ -133,7 +254,7 @@ func runUpdate(args []string) error {
 	if err != nil {
 		return err
 	}
-	res, err := assets.Update(dir, version, assets.FS(), files, assets.HarnessBlock(), *force)
+	res, err := assets.Update(dir, version, assets.FS(), files, assets.HarnessBlock(), *force, platforms)
 	if err != nil {
 		return err
 	}
@@ -145,6 +266,7 @@ func runUpdate(args []string) error {
 	}
 	fmt.Printf("AGENTS.md: harness block %s\n", res.Agents)
 	fmt.Printf("manifest: %s (version %s)\n", filepath.Join(".bonsai", "assets.json"), version)
+	fmt.Printf("platforms: %s\n", joinPlatforms(res.Platforms))
 	if n := len(res.Conflicts); n > 0 {
 		noun := "conflicts"
 		if n == 1 {
@@ -177,8 +299,6 @@ func runTask(args []string) error {
 	}
 }
 
-// cmdFlagSet builds one FlagSet per subcommand; update is the only one with
-// a flag (--force).
 func cmdFlagSet(name, usage string) *flag.FlagSet {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.Usage = func() { fmt.Fprintln(fs.Output(), usage) }

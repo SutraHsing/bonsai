@@ -1,10 +1,12 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -33,7 +35,9 @@ func captureStdout(t *testing.T, f func() error) (string, error) {
 func TestRunInitOutput(t *testing.T) {
 	t.Chdir(t.TempDir())
 
-	out, err := captureStdout(t, func() error { return runInit(nil) })
+	out, err := captureStdout(t, func() error {
+		return runInitWith([]string{"--platform", "all"}, strings.NewReader(""))
+	})
 	if err != nil {
 		t.Fatalf("runInit: %v", err)
 	}
@@ -43,6 +47,12 @@ func TestRunInitOutput(t *testing.T) {
 	if !strings.Contains(out, "version "+version) {
 		t.Errorf("output should report version %q:\n%s", version, out)
 	}
+	if !strings.Contains(out, "platforms: claude, opencode, codex, zcode") {
+		t.Errorf("output should report the selected platforms:\n%s", out)
+	}
+	if plat, restart := strings.Index(out, "platforms:"), strings.Index(out, "Restart"); plat < 0 || restart < 0 || plat > restart {
+		t.Errorf("platforms line should come before the restart hint:\n%s", out)
+	}
 	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	last := lines[len(lines)-1]
 	if !strings.Contains(strings.ToLower(last), "restart") || !strings.Contains(last, "/bonsai-start") {
@@ -51,7 +61,7 @@ func TestRunInitOutput(t *testing.T) {
 }
 
 func TestRunInitRejectsArgs(t *testing.T) {
-	if err := runInit([]string{"stray"}); err == nil {
+	if err := runInitWith([]string{"stray"}, strings.NewReader("")); err == nil {
 		t.Error("runInit should reject extra arguments")
 	}
 }
@@ -60,10 +70,10 @@ func TestRunInitRejectsArgs(t *testing.T) {
 // a pointer at update.
 func TestRunInitGuard(t *testing.T) {
 	t.Chdir(t.TempDir())
-	if err := run([]string{"init"}); err != nil {
+	if err := run([]string{"init", "--platform", "all"}); err != nil {
 		t.Fatalf("first init: %v", err)
 	}
-	err := run([]string{"init"})
+	err := run([]string{"init", "--platform", "all"})
 	if err == nil || !strings.Contains(err.Error(), "bonsai update") {
 		t.Errorf("second init = %v, want an error pointing at bonsai update", err)
 	}
@@ -84,7 +94,7 @@ func TestRunUpdateWithoutBaseline(t *testing.T) {
 // afterwards exits 0 clean.
 func TestRunUpdateConflictExit(t *testing.T) {
 	t.Chdir(t.TempDir())
-	if err := run([]string{"init"}); err != nil {
+	if err := run([]string{"init", "--platform", "all"}); err != nil {
 		t.Fatalf("init: %v", err)
 	}
 	edited := filepath.Join(".agents", "skills", "bonsai-start", "SKILL.md")
@@ -113,5 +123,273 @@ func TestRunUpdateConflictExit(t *testing.T) {
 	}
 	if _, err := captureStdout(t, func() error { return run([]string{"update"}) }); err != nil {
 		t.Errorf("update after force = %v, want a clean exit", err)
+	}
+}
+
+type testManifest struct {
+	Version   string   `json:"version"`
+	Platforms []string `json:"platforms"`
+	Files     []struct {
+		Path   string `json:"path"`
+		SHA256 string `json:"sha256"`
+	} `json:"files"`
+}
+
+func readTestManifest(t *testing.T, dir string) testManifest {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, ".bonsai", "assets.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m testManifest
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatalf("assets.json: %v", err)
+	}
+	return m
+}
+
+func manifestPaths(m testManifest) []string {
+	out := make([]string, 0, len(m.Files))
+	for _, f := range m.Files {
+		out = append(out, f.Path)
+	}
+	return out
+}
+
+func pathExists(t *testing.T, dir, rel string) bool {
+	t.Helper()
+	_, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(rel)))
+	if err == nil {
+		return true
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return false
+	}
+	t.Fatalf("lstat %s: %v", rel, err)
+	return false
+}
+
+// TestRunInitPlatformFlags covers the non-interactive selection: comma list,
+// repeated flags, and all.
+func TestRunInitPlatformFlags(t *testing.T) {
+	var firstFiles []string
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"comma", []string{"--platform", "opencode,codex"}},
+		{"repeated", []string{"--platform", "opencode", "--platform", "codex"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Chdir(dir)
+			out, err := captureStdout(t, func() error {
+				return runInitWith(tc.args, strings.NewReader(""))
+			})
+			if err != nil {
+				t.Fatalf("runInit: %v", err)
+			}
+			if !strings.Contains(out, "platforms: opencode, codex") {
+				t.Errorf("output should report the selected platforms:\n%s", out)
+			}
+			m := readTestManifest(t, dir)
+			if want := []string{"opencode", "codex"}; !reflect.DeepEqual(m.Platforms, want) {
+				t.Errorf("manifest platforms = %v, want %v", m.Platforms, want)
+			}
+			for _, rel := range []string{
+				".agents/skills/bonsai-code/SKILL.md",
+				".opencode/agents/bonsai-coder.md",
+				".opencode/agents/bonsai-reviewer.md",
+				".codex/agents/bonsai-coder.toml",
+				".codex/agents/bonsai-reviewer.toml",
+			} {
+				if !pathExists(t, dir, rel) {
+					t.Errorf("missing %s", rel)
+				}
+			}
+			for _, rel := range []string{".claude", "CLAUDE.md", ".zcode"} {
+				if pathExists(t, dir, rel) {
+					t.Errorf("%s should not exist", rel)
+				}
+			}
+			got := manifestPaths(m)
+			for _, p := range got {
+				if strings.HasPrefix(p, ".claude/") || strings.HasPrefix(p, ".zcode/") {
+					t.Errorf("manifest lists unselected platform file %s", p)
+				}
+			}
+			if firstFiles == nil {
+				firstFiles = got
+			} else if !reflect.DeepEqual(got, firstFiles) {
+				t.Errorf("repeated flags manifest files = %v, want the comma form's %v", got, firstFiles)
+			}
+		})
+	}
+
+	t.Run("all", func(t *testing.T) {
+		dir := t.TempDir()
+		t.Chdir(dir)
+		out, err := captureStdout(t, func() error {
+			return runInitWith([]string{"--platform", "all"}, strings.NewReader(""))
+		})
+		if err != nil {
+			t.Fatalf("runInit: %v", err)
+		}
+		if !strings.Contains(out, "platforms: claude, opencode, codex, zcode") {
+			t.Errorf("output should report all platforms:\n%s", out)
+		}
+		m := readTestManifest(t, dir)
+		if want := []string{"claude", "opencode", "codex", "zcode"}; !reflect.DeepEqual(m.Platforms, want) {
+			t.Errorf("manifest platforms = %v, want %v", m.Platforms, want)
+		}
+		if len(m.Files) != 16 {
+			t.Errorf("manifest lists %d files, want 16", len(m.Files))
+		}
+		if !pathExists(t, dir, "CLAUDE.md") || !pathExists(t, dir, ".zcode/agents/bonsai-coder.md") {
+			t.Error("all should install CLAUDE.md and the zcode files")
+		}
+	})
+}
+
+func TestRunInitPlatformFlagInvalid(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	_, err := captureStdout(t, func() error {
+		return runInitWith([]string{"--platform", "opencode,mystery"}, strings.NewReader(""))
+	})
+	if err == nil || !strings.Contains(err.Error(), "mystery") {
+		t.Fatalf("error = %v, want the unknown platform named", err)
+	}
+	for _, id := range []string{"claude", "opencode", "codex", "zcode"} {
+		if !strings.Contains(err.Error(), id) {
+			t.Errorf("error %q should list valid platform ID %s", err, id)
+		}
+	}
+	if pathExists(t, dir, ".bonsai") {
+		t.Error("invalid platform should not install anything")
+	}
+}
+
+// TestRunInitInteractive covers the prompt path: blank line selects all, a
+// menu number or platform ID selects that platform, and input without a
+// trailing newline still counts.
+func TestRunInitInteractive(t *testing.T) {
+	tests := []struct {
+		name          string
+		input         string
+		wantPlatforms []string
+		wantOutput    []string
+	}{
+		{"empty line selects all", "\n", []string{"claude", "opencode", "codex", "zcode"}, []string{"1) claude", "2) opencode", "Platforms [all]:"}},
+		{"number selects opencode", "2\n", []string{"opencode"}, nil},
+		{"id selects opencode", "opencode\n", []string{"opencode"}, nil},
+		{"no trailing newline", "2", []string{"opencode"}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Chdir(dir)
+			out, err := captureStdout(t, func() error {
+				return runInitWith(nil, strings.NewReader(tt.input))
+			})
+			if err != nil {
+				t.Fatalf("runInit: %v", err)
+			}
+			for _, s := range tt.wantOutput {
+				if !strings.Contains(out, s) {
+					t.Errorf("output missing %q:\n%s", s, out)
+				}
+			}
+			m := readTestManifest(t, dir)
+			if !reflect.DeepEqual(m.Platforms, tt.wantPlatforms) {
+				t.Errorf("manifest platforms = %v, want %v", m.Platforms, tt.wantPlatforms)
+			}
+			if tt.wantPlatforms[0] == "opencode" {
+				if !pathExists(t, dir, ".opencode/agents/bonsai-coder.md") {
+					t.Error("opencode selection should install its agents")
+				}
+				for _, rel := range []string{".claude", "CLAUDE.md", ".codex", ".zcode"} {
+					if pathExists(t, dir, rel) {
+						t.Errorf("%s should not exist for opencode only", rel)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestRunInitInteractiveEOF(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	_, err := captureStdout(t, func() error {
+		return runInitWith(nil, strings.NewReader(""))
+	})
+	if err == nil || !strings.Contains(err.Error(), "--platform") {
+		t.Fatalf("error = %v, want a hint to pass --platform", err)
+	}
+	if pathExists(t, dir, ".bonsai") {
+		t.Error("empty stdin should not install anything")
+	}
+}
+
+// TestRunUpdatePlatformChange covers changing platforms through update: a
+// new platform's files appear, a removed platform's unmodified files go.
+func TestRunUpdatePlatformChange(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if _, err := captureStdout(t, func() error {
+		return runInitWith([]string{"--platform", "opencode"}, strings.NewReader(""))
+	}); err != nil {
+		t.Fatalf("init: %v", err)
+	}
+
+	out, err := captureStdout(t, func() error {
+		return run([]string{"update", "--platform", "opencode,codex"})
+	})
+	if err != nil {
+		t.Fatalf("update add: %v", err)
+	}
+	if !strings.Contains(out, "platforms: opencode, codex") {
+		t.Errorf("update output should report the platforms:\n%s", out)
+	}
+	m := readTestManifest(t, dir)
+	if want := []string{"opencode", "codex"}; !reflect.DeepEqual(m.Platforms, want) {
+		t.Errorf("manifest platforms = %v, want %v", m.Platforms, want)
+	}
+	for _, rel := range []string{".codex/agents/bonsai-coder.toml", ".codex/agents/bonsai-reviewer.toml"} {
+		if !pathExists(t, dir, rel) {
+			t.Errorf("missing %s after platform add", rel)
+		}
+	}
+
+	out, err = captureStdout(t, func() error { return run([]string{"update"}) })
+	if err != nil {
+		t.Fatalf("update without flag: %v", err)
+	}
+	if !strings.Contains(out, "platforms: opencode, codex") {
+		t.Errorf("flagless update should follow the manifest platforms:\n%s", out)
+	}
+
+	out, err = captureStdout(t, func() error {
+		return run([]string{"update", "--platform", "codex"})
+	})
+	if err != nil {
+		t.Fatalf("update remove: %v", err)
+	}
+	if !strings.Contains(out, "platforms: codex") {
+		t.Errorf("update output should report codex only:\n%s", out)
+	}
+	if !strings.Contains(out, "- .opencode/agents/bonsai-coder.md") {
+		t.Errorf("update output should list the removed opencode file:\n%s", out)
+	}
+	m = readTestManifest(t, dir)
+	if want := []string{"codex"}; !reflect.DeepEqual(m.Platforms, want) {
+		t.Errorf("manifest platforms = %v, want %v", m.Platforms, want)
+	}
+	if pathExists(t, dir, ".opencode/agents/bonsai-coder.md") {
+		t.Error("removed platform's unmodified file should be gone")
+	}
+	if !pathExists(t, dir, ".codex/agents/bonsai-coder.toml") {
+		t.Error("kept platform's file should remain")
 	}
 }

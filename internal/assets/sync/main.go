@@ -68,6 +68,21 @@ func run() error {
 		}
 	}
 
+	rendered, err := assets.RenderAgentFiles(os.DirFS(root))
+	if err != nil {
+		return err
+	}
+	for rel, data := range rendered {
+		dst := filepath.Join(pkgDir, "tree", filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(dst, data, 0o644); err != nil {
+			return err
+		}
+		n++
+	}
+
 	agentsMD, err := os.ReadFile(filepath.Join(root, "AGENTS.md"))
 	if err != nil {
 		return err

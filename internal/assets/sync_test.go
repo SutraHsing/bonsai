@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -28,7 +29,7 @@ func TestTreeMatchesCanonicalCopies(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() {
+		if d.IsDir() || isRenderedPath(path) {
 			return nil
 		}
 		want, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(path)))
@@ -47,6 +48,55 @@ func TestTreeMatchesCanonicalCopies(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// isRenderedPath reports whether path is a generated platform copy rather than
+// a canonical root copy. Only the three rendered prefixes match: .claude/
+// copies stay canonical and must still be compared byte for byte.
+func isRenderedPath(path string) bool {
+	return strings.HasPrefix(path, ".opencode/agents/") ||
+		strings.HasPrefix(path, ".codex/agents/") ||
+		strings.HasPrefix(path, ".zcode/agents/")
+}
+
+// TestRenderedAgentsMatchRoot pins the embedded platform renderings to what
+// the root canonical agents render to right now — set and contents both, so a
+// stale rendering or a deleted agent's leftovers fail too.
+func TestRenderedAgentsMatchRoot(t *testing.T) {
+	want, err := RenderAgentFiles(os.DirFS(repoRoot(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][]byte{}
+	err = fs.WalkDir(FS(), ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() || !isRenderedPath(path) {
+			return nil
+		}
+		data, err := fs.ReadFile(FS(), path)
+		if err != nil {
+			return err
+		}
+		got[path] = data
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, data := range want {
+		if g, ok := got[path]; !ok {
+			t.Errorf("embedded rendered %s is missing; run go generate ./internal/assets", path)
+		} else if !bytes.Equal(g, data) {
+			t.Errorf("%s differs from the root rendering; run go generate ./internal/assets", path)
+		}
+	}
+	for path := range got {
+		if _, ok := want[path]; !ok {
+			t.Errorf("embedded rendered %s has no root source; run go generate ./internal/assets", path)
+		}
 	}
 }
 

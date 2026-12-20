@@ -1,0 +1,156 @@
+package assets
+
+import (
+	"strings"
+	"testing"
+	"testing/fstest"
+)
+
+func TestRenderParseAgentFile(t *testing.T) {
+	tests := []struct {
+		name string
+		doc  string
+		want agentDef
+		err  string
+	}{
+		{
+			name: "valid",
+			doc:  "---\nname: demo\ndescription: Does: things\nmodel: ignored\n---\n\nBody line.\n\n\n",
+			want: agentDef{name: "demo", description: "Does: things", body: "Body line.\n"},
+		},
+		{
+			name: "multi paragraph body",
+			doc:  "---\nname: demo\ndescription: desc\n---\n\nFirst.\n\nSecond.\n",
+			want: agentDef{name: "demo", description: "desc", body: "First.\n\nSecond.\n"},
+		},
+		{
+			name: "missing frontmatter",
+			doc:  "no frontmatter here\n",
+			err:  "frontmatter",
+		},
+		{
+			name: "no closing delimiter",
+			doc:  "---\nname: demo\ndescription: desc\nbody\n",
+			err:  "frontmatter",
+		},
+		{
+			name: "missing name",
+			doc:  "---\ndescription: desc\n---\nbody\n",
+			err:  "name",
+		},
+		{
+			name: "empty name",
+			doc:  "---\nname:   \ndescription: desc\n---\nbody\n",
+			err:  "name",
+		},
+		{
+			name: "missing description",
+			doc:  "---\nname: demo\n---\nbody\n",
+			err:  "description",
+		},
+		{
+			name: "empty description",
+			doc:  "---\nname: demo\ndescription:\n---\nbody\n",
+			err:  "description",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parseAgentFile([]byte(tt.doc))
+			if tt.err != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.err) {
+					t.Fatalf("parseAgentFile error = %v, want it to mention %q", err, tt.err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("parseAgentFile: %v", err)
+			}
+			if got != tt.want {
+				t.Errorf("parseAgentFile = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestRenderTomlString(t *testing.T) {
+	tests := []struct {
+		in, want string
+	}{
+		{"plain", `"plain"`},
+		{`say "hi"`, `"say \"hi\""`},
+		{`a\b`, `"a\\b"`},
+		{"line1\nline2", `"line1\nline2"`},
+		{"tab\there", `"tab\there"`},
+		{"cr\rhere", `"cr\rhere"`},
+		{"ctl\x00\x1f\x7f", `"ctl\u0000\u001F\u007F"`},
+	}
+	for _, tt := range tests {
+		if got := tomlString(tt.in); got != tt.want {
+			t.Errorf("tomlString(%q) = %s, want %s", tt.in, got, tt.want)
+		}
+	}
+}
+
+func TestRenderAgentFiles(t *testing.T) {
+	const raw = "---\nname: demo\ndescription: Demo \"agent\"\nmodel: ignored\n---\n\nLine one.\nLine two.\n"
+	set := fstest.MapFS{
+		".claude/agents/demo.md":         mapFile(raw),
+		".claude/agents/notes.txt":       mapFile("not markdown\n"),
+		".claude/agents/sub/nested.md":   mapFile("---\nname: nested\ndescription: d\n---\nbody\n"),
+		".claude/agents/another.file.md": mapFile("---\nname: other\ndescription: d\n---\nbody\n"),
+	}
+
+	got, err := RenderAgentFiles(set)
+	if err != nil {
+		t.Fatalf("RenderAgentFiles: %v", err)
+	}
+	// notes.txt is not .md; sub/nested.md is not a direct child; another.file.md
+	// is a direct regular .md and belongs in the output.
+	wantKeys := []string{
+		".opencode/agents/demo.md",
+		".codex/agents/demo.toml",
+		".zcode/agents/demo.md",
+		".opencode/agents/other.md",
+		".codex/agents/other.toml",
+		".zcode/agents/other.md",
+	}
+	if len(got) != len(wantKeys) {
+		t.Fatalf("RenderAgentFiles returned %d files, want %d: %v", len(got), len(wantKeys), keys(got))
+	}
+	for _, k := range wantKeys {
+		if _, ok := got[k]; !ok {
+			t.Errorf("missing rendered file %s", k)
+		}
+	}
+
+	wantOpenCode := "---\nname: demo\ndescription: Demo \"agent\"\nmode: subagent\n---\n\nLine one.\nLine two.\n"
+	if string(got[".opencode/agents/demo.md"]) != wantOpenCode {
+		t.Errorf("opencode output =\n%s\nwant\n%s", got[".opencode/agents/demo.md"], wantOpenCode)
+	}
+	wantCodex := "name = \"demo\"\n" +
+		"description = \"Demo \\\"agent\\\"\"\n" +
+		"developer_instructions = \"Line one.\\nLine two.\\n\"\n"
+	if string(got[".codex/agents/demo.toml"]) != wantCodex {
+		t.Errorf("codex output =\n%s\nwant\n%s", got[".codex/agents/demo.toml"], wantCodex)
+	}
+	if string(got[".zcode/agents/demo.md"]) != raw {
+		t.Errorf("zcode output = %q, want the raw canonical bytes", got[".zcode/agents/demo.md"])
+	}
+
+	empty, err := RenderAgentFiles(fstest.MapFS{})
+	if err != nil {
+		t.Fatalf("RenderAgentFiles(missing dir): %v", err)
+	}
+	if len(empty) != 0 {
+		t.Errorf("missing .claude/agents rendered %d files, want 0", len(empty))
+	}
+}
+
+func keys(m map[string][]byte) []string {
+	var out []string
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
+}

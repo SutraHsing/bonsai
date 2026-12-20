@@ -18,10 +18,22 @@ repository's own features are built through Bonsai tasks.
 go install github.com/SutraHsing/bonsai/cmd/bonsai@latest
 ```
 
-Then set up a project: run `bonsai init` in its root. It installs the agent
-assets — skills, subagents, the `/bonsai-start` entry skill, and a harness
-block in AGENTS.md (CLAUDE.md linked to it) — and records what it wrote in
-`.bonsai/assets.json`. Restart your agent session and run `/bonsai-start`.
+Then set up a project: run `bonsai init` in its root. It interactively asks
+which coding-agent platforms to install for — Claude Code (`claude`), OpenCode
+(`opencode`), Codex (`codex`), and ZCode (`zcode`) — and takes the choice
+non-interactively with `--platform` (comma-separated, repeatable, or `all`):
+
+```sh
+bonsai init --platform opencode,codex
+bonsai init --platform claude,opencode
+bonsai init --platform all
+```
+
+It installs the agent assets — skills, subagents in each selected platform's
+format, the `/bonsai-start` entry skill, and a harness block in AGENTS.md —
+and records what it wrote in `.bonsai/assets.json`. When `claude` is among the
+selected platforms, skills are also linked under `.claude/skills` and CLAUDE.md
+is linked to AGENTS.md. Restart your agent session and run `/bonsai-start`.
 
 Commit `.bonsai/assets.json`: it is the baseline `bonsai update` syncs your
 installed assets against when a newer binary ships changes — locally modified

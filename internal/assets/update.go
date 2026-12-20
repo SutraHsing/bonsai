@@ -25,7 +25,7 @@ import (
 // conflicting until forced or brought to the new content. A retired file kept
 // on conflict stays in the manifest at its baseline hash, so later runs keep
 // reporting it — and --force removes it — until resolved.
-func Update(dir, version string, src fs.FS, files []File, harness string, force bool) (Result, error) {
+func Update(dir, version string, src fs.FS, files []File, harness string, force bool, platforms []Platform) (Result, error) {
 	var res Result
 
 	base, err := readManifest(dir)
@@ -37,9 +37,21 @@ func Update(dir, version string, src fs.FS, files []File, harness string, force 
 		baseSHA[f.Path] = f.SHA256
 	}
 
-	live := map[string]bool{}
-	for _, f := range files {
-		live[f.Path] = true
+	effective := make([]Platform, 0, len(base.Platforms))
+	for _, p := range base.Platforms {
+		effective = append(effective, Platform(p))
+	}
+	if len(platforms) > 0 {
+		if effective, err = canonicalPlatforms(platforms); err != nil {
+			return res, err
+		}
+	}
+	res.Platforms = effective
+	live := FilterFiles(files, effective)
+
+	liveSet := map[string]bool{}
+	for _, f := range live {
+		liveSet[f.Path] = true
 		disk, err := fileSHA(filepath.Join(dir, filepath.FromSlash(f.Path)))
 		if err != nil {
 			return res, err
@@ -65,7 +77,7 @@ func Update(dir, version string, src fs.FS, files []File, harness string, force 
 
 	var carried []File
 	for _, f := range base.Files {
-		if live[f.Path] {
+		if liveSet[f.Path] {
 			continue // retired by this set
 		}
 		path := filepath.Join(dir, filepath.FromSlash(f.Path))
@@ -88,11 +100,15 @@ func Update(dir, version string, src fs.FS, files []File, harness string, force 
 		res.Removed = append(res.Removed, f.Path)
 	}
 
-	links, err := updateLinks(dir, src, base.Files)
-	if err != nil {
+	if hasPlatform(effective, PlatformClaude) {
+		links, err := updateLinks(dir, src, base.Files)
+		if err != nil {
+			return res, err
+		}
+		res.Links = links
+	} else if err := cleanupClaudeLinks(dir); err != nil {
 		return res, err
 	}
-	res.Links = links
 
 	action, conflict, err := syncHarness(dir, base.Harness, harness, force)
 	if err != nil {
@@ -103,15 +119,17 @@ func Update(dir, version string, src fs.FS, files []File, harness string, force 
 		res.Conflicts = append(res.Conflicts, "AGENTS.md")
 	}
 
-	next := append(append([]File{}, files...), carried...)
-	if err := writeManifest(dir, version, sha256Hex([]byte(harness)), next); err != nil {
+	next := append(append([]File{}, live...), carried...)
+	if err := writeManifest(dir, version, sha256Hex([]byte(harness)), effective, next); err != nil {
 		return res, err
 	}
 	return res, nil
 }
 
 // readManifest loads the .bonsai/assets.json baseline, telling an installed
-// project that lost its record apart from a project never initialized.
+// project that lost its record apart from a project never initialized. A
+// missing platforms list means the Claude-only era; unknown names error and
+// duplicates collapse into canonical order.
 func readManifest(dir string) (manifest, error) {
 	data, err := os.ReadFile(filepath.Join(dir, ".bonsai", "assets.json"))
 	if errors.Is(err, os.ErrNotExist) {
@@ -126,6 +144,19 @@ func readManifest(dir string) (manifest, error) {
 	var m manifest
 	if err := json.Unmarshal(data, &m); err != nil {
 		return manifest{}, fmt.Errorf("parsing .bonsai/assets.json: %w", err)
+	}
+	if len(m.Platforms) == 0 {
+		m.Platforms = []string{string(PlatformClaude)}
+	} else {
+		parsed, err := ParsePlatforms(m.Platforms)
+		if err != nil {
+			return manifest{}, fmt.Errorf("parsing .bonsai/assets.json platforms: %w", err)
+		}
+		names := make([]string, len(parsed))
+		for i, p := range parsed {
+			names[i] = string(p)
+		}
+		m.Platforms = names
 	}
 	return m, nil
 }
@@ -196,6 +227,57 @@ func updateLinks(dir string, src fs.FS, base []File) ([]Link, error) {
 		}
 	}
 	return links, nil
+}
+
+// cleanupClaudeLinks removes what init created for Claude when claude is no
+// longer selected: bonsai skill symlinks under .claude/skills (whatever their
+// skill's status, since the skills themselves are shared) and a CLAUDE.md
+// symlink pointing at AGENTS.md. User files, directories, and other link
+// targets are left in place; emptied .claude directories are removed.
+func cleanupClaudeLinks(dir string) error {
+	skillsDir := filepath.Join(dir, ".claude", "skills")
+	entries, err := os.ReadDir(skillsDir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	for _, e := range entries {
+		if e.Type() != fs.ModeSymlink {
+			continue
+		}
+		path := filepath.Join(skillsDir, e.Name())
+		target, err := os.Readlink(path)
+		if err != nil {
+			return err
+		}
+		if _, ok := skillLink(target); !ok {
+			continue
+		}
+		if err := os.Remove(path); err != nil {
+			return err
+		}
+	}
+	removeDirIfEmpty(skillsDir)
+	removeDirIfEmpty(filepath.Join(dir, ".claude"))
+
+	claudeMD := filepath.Join(dir, "CLAUDE.md")
+	fi, err := os.Lstat(claudeMD)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if fi.Mode()&fs.ModeSymlink == 0 {
+		return nil
+	}
+	target, err := os.Readlink(claudeMD)
+	if err != nil {
+		return err
+	}
+	if target != "AGENTS.md" {
+		return nil
+	}
+	return os.Remove(claudeMD)
 }
 
 // retiredSkills lists the skill directories whose files the baseline records

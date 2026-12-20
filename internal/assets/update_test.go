@@ -70,6 +70,45 @@ func writeBaseline(t *testing.T, dir, version, harness string, files []File) {
 	writeDisk(t, dir, ".bonsai/assets.json", string(data))
 }
 
+// writePlatformBaseline writes a v2 baseline carrying a platforms list.
+func writePlatformBaseline(t *testing.T, dir, harness string, platforms []string, files []File) {
+	t.Helper()
+	data, err := json.MarshalIndent(manifest{Version: "v1", Harness: harness, Platforms: platforms, Files: files}, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeDisk(t, dir, ".bonsai/assets.json", string(data))
+}
+
+// newPlatformTestSet builds an asset set spanning shared assets and all four
+// platform directories.
+func newPlatformTestSet(t *testing.T) (fstest.MapFS, []File, map[string]string) {
+	t.Helper()
+	content := map[string]string{
+		".agents/skills/keep/SKILL.md": "keep v1\n",
+		".claude/agents/worker.md":     "worker claude v1\n",
+		".opencode/agents/worker.md":   "worker opencode v1\n",
+		".codex/agents/worker.toml":    "name = \"worker\"\n",
+		".zcode/agents/worker.md":      "worker zcode v1\n",
+	}
+	src := fstest.MapFS{}
+	var files []File
+	for path, data := range content {
+		src[path] = &fstest.MapFile{Data: []byte(data)}
+		files = append(files, File{Path: path, SHA256: sha256Hex([]byte(data))})
+	}
+	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
+	return src, files, content
+}
+
+func filePaths(files []File) []string {
+	out := make([]string, 0, len(files))
+	for _, f := range files {
+		out = append(out, f.Path)
+	}
+	return out
+}
+
 // installTestSet writes the current set to disk with a baseline matching it,
 // so a test can vary just the piece it covers. Links are the caller's: a
 // test asserting a still tree must establish them first.
@@ -112,7 +151,7 @@ func TestUpdateFileOutcomes(t *testing.T) {
 	writeBaseline(t, dir, "v1", sha256Hex([]byte(oldHarness)), base)
 	writeDisk(t, dir, "AGENTS.md", "# Mine\n\n"+oldHarness)
 
-	res, err := Update(dir, "v2", src, files, newHarness, false)
+	res, err := Update(dir, "v2", src, files, newHarness, false, nil)
 	if err != nil {
 		t.Fatalf("Update: %v", err)
 	}
@@ -209,7 +248,7 @@ func TestUpdateSegmentOutcomes(t *testing.T) {
 				}
 			}
 
-			res, err := Update(dir, "v2", src, files, newHarness, false)
+			res, err := Update(dir, "v2", src, files, newHarness, false, nil)
 			if err != nil {
 				t.Fatalf("Update: %v", err)
 			}
@@ -256,7 +295,7 @@ func TestUpdateOldSchemaBaseline(t *testing.T) {
 	}
 	writeDisk(t, dir, ".bonsai/assets.json", string(data))
 
-	res, err := Update(dir, "v2", src, files, newHarness, false)
+	res, err := Update(dir, "v2", src, files, newHarness, false, nil)
 	if err != nil {
 		t.Fatalf("Update: %v", err)
 	}
@@ -267,7 +306,7 @@ func TestUpdateOldSchemaBaseline(t *testing.T) {
 		t.Errorf("old schema: AGENTS.md changed to %q, want untouched without --force", got)
 	}
 
-	res, err = Update(dir, "v2", src, files, newHarness, true)
+	res, err = Update(dir, "v2", src, files, newHarness, true, nil)
 	if err != nil {
 		t.Fatalf("Update --force: %v", err)
 	}
@@ -296,7 +335,7 @@ func TestUpdateForceOverwrites(t *testing.T) {
 	writeBaseline(t, dir, "v1", sha256Hex([]byte(oldHarness)), base)
 	writeDisk(t, dir, "AGENTS.md", "# Mine\n\n"+oldHarness+"local tweak\n")
 
-	res, err := Update(dir, "v2", src, files, newHarness, true)
+	res, err := Update(dir, "v2", src, files, newHarness, true, nil)
 	if err != nil {
 		t.Fatalf("Update: %v", err)
 	}
@@ -332,7 +371,7 @@ func TestUpdateRetiredModifiedKept(t *testing.T) {
 	writeBaseline(t, dir, "v1", sha256Hex([]byte(newHarness)), base)
 	writeDisk(t, dir, "AGENTS.md", "# Mine\n\n"+newHarness)
 
-	res, err := Update(dir, "v2", src, files, newHarness, false)
+	res, err := Update(dir, "v2", src, files, newHarness, false, nil)
 	if err != nil {
 		t.Fatalf("Update: %v", err)
 	}
@@ -360,7 +399,7 @@ func TestUpdateRetiredModifiedKept(t *testing.T) {
 	}
 
 	// A rerun keeps reporting the conflict; nothing is deleted without --force.
-	res, err = Update(dir, "v2", src, files, newHarness, false)
+	res, err = Update(dir, "v2", src, files, newHarness, false, nil)
 	if err != nil {
 		t.Fatalf("rerun Update: %v", err)
 	}
@@ -371,7 +410,7 @@ func TestUpdateRetiredModifiedKept(t *testing.T) {
 		t.Errorf("retired modified file should still exist after rerun: %v", err)
 	}
 
-	res, err = Update(dir, "v2", src, files, newHarness, true)
+	res, err = Update(dir, "v2", src, files, newHarness, true, nil)
 	if err != nil {
 		t.Fatalf("Update --force: %v", err)
 	}
@@ -404,7 +443,7 @@ func TestUpdateDeletedBaselineFile(t *testing.T) {
 	}
 
 	for _, attempt := range []string{"first", "rerun"} {
-		res, err := Update(dir, "v2", src, files, newHarness, false)
+		res, err := Update(dir, "v2", src, files, newHarness, false, nil)
 		if err != nil {
 			t.Fatalf("%s Update: %v", attempt, err)
 		}
@@ -419,7 +458,7 @@ func TestUpdateDeletedBaselineFile(t *testing.T) {
 		}
 	}
 
-	res, err := Update(dir, "v2", src, files, newHarness, true)
+	res, err := Update(dir, "v2", src, files, newHarness, true, nil)
 	if err != nil {
 		t.Fatalf("Update --force: %v", err)
 	}
@@ -432,7 +471,7 @@ func TestUpdateDeletedBaselineFile(t *testing.T) {
 	if got := readDisk(t, dir, gone); got != content[gone] {
 		t.Errorf("restored file = %q, want %q", got, content[gone])
 	}
-	if res, err := Update(dir, "v2", src, files, newHarness, false); err != nil || len(res.Conflicts) != 0 {
+	if res, err := Update(dir, "v2", src, files, newHarness, false, nil); err != nil || len(res.Conflicts) != 0 {
 		t.Errorf("update after force = %v (conflicts %v), want clean", err, res.Conflicts)
 	}
 }
@@ -454,7 +493,7 @@ func TestUpdateForeignUntouched(t *testing.T) {
 	}
 	before := snapshotTree(t, dir)
 
-	res, err := Update(dir, "v2", src, files, newHarness, false)
+	res, err := Update(dir, "v2", src, files, newHarness, false, nil)
 	if err != nil {
 		t.Fatalf("Update: %v", err)
 	}
@@ -484,7 +523,7 @@ func TestUpdateRetiredLinkDeleted(t *testing.T) {
 	writeDisk(t, dir, "AGENTS.md", "# Mine\n\n"+newHarness)
 	linkSkill(t, dir, "old")
 
-	res, err := Update(dir, "v2", src, files, newHarness, false)
+	res, err := Update(dir, "v2", src, files, newHarness, false, nil)
 	if err != nil {
 		t.Fatalf("Update: %v", err)
 	}
@@ -520,7 +559,7 @@ func TestUpdateCleanSync(t *testing.T) {
 	linkSkill(t, dir, "fresh")
 	before := snapshotTree(t, dir)
 
-	res, err := Update(dir, "v2", src, files, newHarness, false)
+	res, err := Update(dir, "v2", src, files, newHarness, false, nil)
 	if err != nil {
 		t.Fatalf("Update: %v", err)
 	}
@@ -572,6 +611,10 @@ func TestUpdateAgentRename(t *testing.T) {
 		if newAgents[f.Path] {
 			continue
 		}
+		// The pre-rename baseline predates the rendered platform files.
+		if p, ok := PlatformOf(f.Path); ok && p != PlatformClaude {
+			continue
+		}
 		data, err := fs.ReadFile(src, f.Path)
 		if err != nil {
 			t.Fatal(err)
@@ -587,7 +630,7 @@ func TestUpdateAgentRename(t *testing.T) {
 	writeBaseline(t, dir, "v1", sha256Hex([]byte(harness)), base)
 	writeDisk(t, dir, "AGENTS.md", "# Mine\n\n"+harness)
 
-	res, err := Update(dir, "v2", src, files, harness, false)
+	res, err := Update(dir, "v2", src, files, harness, false, nil)
 	if err != nil {
 		t.Fatalf("Update: %v", err)
 	}
@@ -634,7 +677,7 @@ func TestUpdateNoBaseline(t *testing.T) {
 	src, files, _ := newTestSet(t)
 	t.Run("fresh dir", func(t *testing.T) {
 		dir := t.TempDir()
-		_, err := Update(dir, "v2", src, files, newHarness, false)
+		_, err := Update(dir, "v2", src, files, newHarness, false, nil)
 		if err == nil || !strings.Contains(err.Error(), "bonsai init") {
 			t.Errorf("fresh dir error = %v, want a pointer at bonsai init", err)
 		}
@@ -645,9 +688,330 @@ func TestUpdateNoBaseline(t *testing.T) {
 		if err := os.MkdirAll(filepath.Join(dir, ".bonsai", "tasks"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		_, err := Update(dir, "v2", src, files, newHarness, false)
+		_, err := Update(dir, "v2", src, files, newHarness, false, nil)
 		if err == nil || !strings.Contains(err.Error(), "version control") {
 			t.Errorf("installed dir error = %v, want a pointer at version control", err)
 		}
 	})
+}
+
+// TestUpdateFollowsManifestPlatforms covers a no-flag update: the platforms
+// recorded in the baseline stay in force, and files of unselected platforms
+// are neither installed nor recorded.
+func TestUpdateFollowsManifestPlatforms(t *testing.T) {
+	dir := t.TempDir()
+	src, files, content := newPlatformTestSet(t)
+	selected := FilterFiles(files, []Platform{PlatformOpenCode})
+	for _, f := range selected {
+		writeDisk(t, dir, f.Path, content[f.Path])
+	}
+	writePlatformBaseline(t, dir, sha256Hex([]byte(newHarness)), []string{"opencode"}, selected)
+	writeDisk(t, dir, "AGENTS.md", "# Mine\n\n"+newHarness)
+
+	res, err := Update(dir, "v2", src, files, newHarness, false, nil)
+	if err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	if want := []Platform{PlatformOpenCode}; !reflect.DeepEqual(res.Platforms, want) {
+		t.Errorf("Platforms = %v, want %v", res.Platforms, want)
+	}
+	if len(res.Conflicts) != 0 || len(res.Removed) != 0 || len(res.Files) != 0 {
+		t.Errorf("clean sync reported %+v, want no changes", res)
+	}
+	for _, rel := range []string{".claude", ".codex", ".zcode"} {
+		if _, err := os.Lstat(filepath.Join(dir, rel)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s should not be installed, lstat err = %v", rel, err)
+		}
+	}
+	if got := readDisk(t, dir, ".opencode/agents/worker.md"); got != content[".opencode/agents/worker.md"] {
+		t.Errorf("opencode file = %q, want the embedded content", got)
+	}
+	m := loadManifest(t, dir)
+	if got, want := m.Platforms, []string{"opencode"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("manifest platforms = %v, want %v", got, want)
+	}
+	if got, want := filePaths(m.Files), filePaths(selected); !reflect.DeepEqual(got, want) {
+		t.Errorf("manifest files = %v, want %v", got, want)
+	}
+}
+
+// TestUpdatePlatformAddAndRemove covers changing platforms with the explicit
+// list: adding one installs its files, removing one deletes its unmodified
+// files, and the manifest tracks the effective selection.
+func TestUpdatePlatformAddAndRemove(t *testing.T) {
+	dir := t.TempDir()
+	src, files, content := newPlatformTestSet(t)
+	selected := FilterFiles(files, []Platform{PlatformOpenCode})
+	for _, f := range selected {
+		writeDisk(t, dir, f.Path, content[f.Path])
+	}
+	writePlatformBaseline(t, dir, sha256Hex([]byte(newHarness)), []string{"opencode"}, selected)
+	writeDisk(t, dir, "AGENTS.md", "# Mine\n\n"+newHarness)
+
+	// Add codex.
+	res, err := Update(dir, "v2", src, files, newHarness, false, []Platform{PlatformOpenCode, PlatformCodex})
+	if err != nil {
+		t.Fatalf("Update add: %v", err)
+	}
+	if want := []Platform{PlatformOpenCode, PlatformCodex}; !reflect.DeepEqual(res.Platforms, want) {
+		t.Errorf("Platforms = %v, want %v", res.Platforms, want)
+	}
+	if len(res.Conflicts) != 0 {
+		t.Errorf("Conflicts = %v, want none", res.Conflicts)
+	}
+	if got, want := filePaths(res.Files), []string{".codex/agents/worker.toml"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Files = %v, want %v", got, want)
+	}
+	if got := readDisk(t, dir, ".codex/agents/worker.toml"); got != content[".codex/agents/worker.toml"] {
+		t.Errorf("codex file = %q, want the embedded content", got)
+	}
+	m := loadManifest(t, dir)
+	wantFiles := FilterFiles(files, []Platform{PlatformOpenCode, PlatformCodex})
+	if got, want := filePaths(m.Files), filePaths(wantFiles); !reflect.DeepEqual(got, want) {
+		t.Errorf("manifest files = %v, want %v", got, want)
+	}
+	if got, want := m.Platforms, []string{"opencode", "codex"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("manifest platforms = %v, want %v", got, want)
+	}
+
+	// Drop opencode, keep codex.
+	res, err = Update(dir, "v3", src, files, newHarness, false, []Platform{PlatformCodex})
+	if err != nil {
+		t.Fatalf("Update remove: %v", err)
+	}
+	if want := []Platform{PlatformCodex}; !reflect.DeepEqual(res.Platforms, want) {
+		t.Errorf("Platforms = %v, want %v", res.Platforms, want)
+	}
+	if want := []string{".opencode/agents/worker.md"}; !reflect.DeepEqual(res.Removed, want) {
+		t.Errorf("Removed = %v, want %v", res.Removed, want)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".opencode", "agents", "worker.md")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("unmodified opencode file should be deleted, stat err = %v", err)
+	}
+	m = loadManifest(t, dir)
+	wantFiles = FilterFiles(files, []Platform{PlatformCodex})
+	if got, want := filePaths(m.Files), filePaths(wantFiles); !reflect.DeepEqual(got, want) {
+		t.Errorf("manifest files = %v, want %v", got, want)
+	}
+	if got, want := m.Platforms, []string{"codex"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("manifest platforms = %v, want %v", got, want)
+	}
+}
+
+// TestUpdateRemoveClaudeCleansLinks covers dropping claude: bonsai skill
+// links disappear, CLAUDE.md is unlinked, and user files, directories, and
+// other-target links survive.
+func TestUpdateRemoveClaudeCleansLinks(t *testing.T) {
+	dir := t.TempDir()
+	src, files, content := newPlatformTestSet(t)
+	selected := FilterFiles(files, []Platform{PlatformClaude, PlatformOpenCode})
+	for _, f := range selected {
+		writeDisk(t, dir, f.Path, content[f.Path])
+	}
+	writePlatformBaseline(t, dir, sha256Hex([]byte(newHarness)), []string{"claude", "opencode"}, selected)
+	writeDisk(t, dir, "AGENTS.md", "# Mine\n\n"+newHarness)
+	linkSkill(t, dir, "keep")
+	linkSkill(t, dir, "extra") // bonsai-shaped link outside the baseline
+	writeDisk(t, dir, ".claude/skills/mine.txt", "mine\n")
+	writeDisk(t, dir, ".claude/skills/userdir/note.md", "note\n")
+	if err := os.Symlink("/opt/skills/elsewhere", filepath.Join(dir, ".claude", "skills", "elsewhere")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("AGENTS.md", filepath.Join(dir, "CLAUDE.md")); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := Update(dir, "v2", src, files, newHarness, false, []Platform{PlatformOpenCode})
+	if err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	if len(res.Links) != 0 {
+		t.Errorf("Links = %v, want none without claude", res.Links)
+	}
+	if len(res.Conflicts) != 0 {
+		t.Errorf("Conflicts = %v, want none", res.Conflicts)
+	}
+	if want := []string{".claude/agents/worker.md"}; !reflect.DeepEqual(res.Removed, want) {
+		t.Errorf("Removed = %v, want %v", res.Removed, want)
+	}
+	for _, gone := range []string{".claude/skills/keep", ".claude/skills/extra", "CLAUDE.md"} {
+		if _, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(gone))); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s should be removed, lstat err = %v", gone, err)
+		}
+	}
+	for _, kept := range []string{".claude/skills/mine.txt", ".claude/skills/userdir/note.md"} {
+		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(kept))); err != nil {
+			t.Errorf("%s should be kept: %v", kept, err)
+		}
+	}
+	if got := readLink(t, dir, ".claude/skills/elsewhere"); got != "/opt/skills/elsewhere" {
+		t.Errorf("foreign skill link -> %q, want /opt/skills/elsewhere", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".claude", "agents")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf(".claude/agents should be gone, stat err = %v", err)
+	}
+	m := loadManifest(t, dir)
+	if got, want := m.Platforms, []string{"opencode"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("manifest platforms = %v, want %v", got, want)
+	}
+	wantFiles := FilterFiles(files, []Platform{PlatformOpenCode})
+	if got, want := filePaths(m.Files), filePaths(wantFiles); !reflect.DeepEqual(got, want) {
+		t.Errorf("manifest files = %v, want %v", got, want)
+	}
+}
+
+// TestUpdateRemoveClaudeDirWhenEmpty covers the empty-tree cleanup: when
+// .claude holds only bonsai links and agent files, removing claude removes
+// the directory itself.
+func TestUpdateRemoveClaudeDirWhenEmpty(t *testing.T) {
+	dir := t.TempDir()
+	src, files, content := newPlatformTestSet(t)
+	selected := FilterFiles(files, []Platform{PlatformClaude})
+	for _, f := range selected {
+		writeDisk(t, dir, f.Path, content[f.Path])
+	}
+	writePlatformBaseline(t, dir, sha256Hex([]byte(newHarness)), []string{"claude"}, selected)
+	writeDisk(t, dir, "AGENTS.md", "# Mine\n\n"+newHarness)
+	linkSkill(t, dir, "keep")
+	if err := os.Symlink("AGENTS.md", filepath.Join(dir, "CLAUDE.md")); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := Update(dir, "v2", src, files, newHarness, false, []Platform{PlatformZCode})
+	if err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	if want := []Platform{PlatformZCode}; !reflect.DeepEqual(res.Platforms, want) {
+		t.Errorf("Platforms = %v, want %v", res.Platforms, want)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, ".claude")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf(".claude should be removed when empty, lstat err = %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "CLAUDE.md")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("CLAUDE.md should be removed, lstat err = %v", err)
+	}
+	if got := readDisk(t, dir, ".zcode/agents/worker.md"); got != content[".zcode/agents/worker.md"] {
+		t.Errorf("zcode file = %q, want the embedded content", got)
+	}
+}
+
+// TestUpdateRemoveClaudeKeepsForeignCLAUDE covers the two CLAUDE.md forms
+// cleanup leaves alone: a regular file and a symlink pointing elsewhere.
+func TestUpdateRemoveClaudeKeepsForeignCLAUDE(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		setup func(t *testing.T, path string)
+	}{
+		{"regular file", func(t *testing.T, path string) {
+			if err := os.WriteFile(path, []byte("custom\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"symlink elsewhere", func(t *testing.T, path string) {
+			if err := os.Symlink("docs/AGENT.md", path); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			src, files, content := newPlatformTestSet(t)
+			selected := FilterFiles(files, []Platform{PlatformClaude, PlatformOpenCode})
+			for _, f := range selected {
+				writeDisk(t, dir, f.Path, content[f.Path])
+			}
+			writePlatformBaseline(t, dir, sha256Hex([]byte(newHarness)), []string{"claude", "opencode"}, selected)
+			writeDisk(t, dir, "AGENTS.md", "# Mine\n\n"+newHarness)
+			tt.setup(t, filepath.Join(dir, "CLAUDE.md"))
+
+			if _, err := Update(dir, "v2", src, files, newHarness, false, []Platform{PlatformOpenCode}); err != nil {
+				t.Fatalf("Update: %v", err)
+			}
+			if _, err := os.Lstat(filepath.Join(dir, "CLAUDE.md")); err != nil {
+				t.Errorf("CLAUDE.md should be kept: %v", err)
+			}
+		})
+	}
+}
+
+// TestUpdateOldManifestSyncsClaudeOnly covers the baseline written before
+// platforms existed: it means claude, so only claude and shared assets sync.
+func TestUpdateOldManifestSyncsClaudeOnly(t *testing.T) {
+	dir := t.TempDir()
+	src, files, content := newPlatformTestSet(t)
+	selected := FilterFiles(files, []Platform{PlatformClaude})
+	for _, f := range selected {
+		writeDisk(t, dir, f.Path, content[f.Path])
+	}
+	writeBaseline(t, dir, "v1", sha256Hex([]byte(newHarness)), selected)
+	writeDisk(t, dir, "AGENTS.md", "# Mine\n\n"+newHarness)
+
+	res, err := Update(dir, "v2", src, files, newHarness, false, nil)
+	if err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	if want := []Platform{PlatformClaude}; !reflect.DeepEqual(res.Platforms, want) {
+		t.Errorf("Platforms = %v, want %v", res.Platforms, want)
+	}
+	for _, rel := range []string{".opencode", ".codex", ".zcode"} {
+		if _, err := os.Lstat(filepath.Join(dir, rel)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s should not be installed, lstat err = %v", rel, err)
+		}
+	}
+	if got := readLink(t, dir, ".claude/skills/keep"); got != "../../.agents/skills/keep" {
+		t.Errorf(".claude/skills/keep -> %q, want the bonsai skill link", got)
+	}
+	m := loadManifest(t, dir)
+	if got, want := m.Platforms, []string{"claude"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("manifest platforms = %v, want %v", got, want)
+	}
+	if got, want := filePaths(m.Files), filePaths(selected); !reflect.DeepEqual(got, want) {
+		t.Errorf("manifest files = %v, want %v", got, want)
+	}
+}
+
+// TestUpdateRemovePlatformModifiedConflict covers the retire conflict across
+// platforms: removing a platform whose file was edited keeps the file, reports
+// the conflict, and carries its baseline entry.
+func TestUpdateRemovePlatformModifiedConflict(t *testing.T) {
+	dir := t.TempDir()
+	src, files, content := newPlatformTestSet(t)
+	selected := FilterFiles(files, []Platform{PlatformOpenCode, PlatformCodex})
+	for _, f := range selected {
+		writeDisk(t, dir, f.Path, content[f.Path])
+	}
+	writePlatformBaseline(t, dir, sha256Hex([]byte(newHarness)), []string{"opencode", "codex"}, selected)
+	writeDisk(t, dir, "AGENTS.md", "# Mine\n\n"+newHarness)
+	const edited = "name = \"worker\" # local edit\n"
+	writeDisk(t, dir, ".codex/agents/worker.toml", edited)
+
+	res, err := Update(dir, "v2", src, files, newHarness, false, []Platform{PlatformOpenCode})
+	if err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	if want := []string{".codex/agents/worker.toml"}; !reflect.DeepEqual(res.Conflicts, want) {
+		t.Errorf("Conflicts = %v, want %v", res.Conflicts, want)
+	}
+	if len(res.Removed) != 0 {
+		t.Errorf("Removed = %v, want none", res.Removed)
+	}
+	if got := readDisk(t, dir, ".codex/agents/worker.toml"); got != edited {
+		t.Errorf("modified file = %q, want it kept", got)
+	}
+	m := loadManifest(t, dir)
+	if got, want := m.Platforms, []string{"opencode"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("manifest platforms = %v, want %v", got, want)
+	}
+	wantFiles := append(filePaths(FilterFiles(files, []Platform{PlatformOpenCode})), ".codex/agents/worker.toml")
+	if got := filePaths(m.Files); !reflect.DeepEqual(got, wantFiles) {
+		t.Errorf("manifest files = %v, want %v", got, wantFiles)
+	}
+
+	res, err = Update(dir, "v3", src, files, newHarness, false, []Platform{PlatformOpenCode})
+	if err != nil {
+		t.Fatalf("rerun Update: %v", err)
+	}
+	if want := []string{".codex/agents/worker.toml"}; !reflect.DeepEqual(res.Conflicts, want) {
+		t.Errorf("rerun Conflicts = %v, want %v", res.Conflicts, want)
+	}
 }
