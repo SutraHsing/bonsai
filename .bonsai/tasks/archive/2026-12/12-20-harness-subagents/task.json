@@ -1,0 +1,7 @@
+{
+  "status": "finished",
+  "title": "Install subagent definitions for OpenCode, Codex, and ZCode",
+  "base": "66f88e16aded0746c55aae74356ab643d724afd5",
+  "branch": "harness-subagents",
+  "finishedAt": "2026-12-20T17:53:22+08:00"
+}
