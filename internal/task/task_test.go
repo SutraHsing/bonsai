@@ -64,15 +64,20 @@ func gitRoot(t *testing.T, root string) {
 	runGit(t, root, "commit", "-q", "-m", "init")
 }
 
-// runGit runs git in dir and returns its trimmed stdout, failing the test
-// unless it exits 0. Identity and signing are set per command, so the commit
-// needs nothing from the global configuration and touches none of it. Tests
-// skip where git is not installed.
-func runGit(t *testing.T, dir string, args ...string) string {
+// requireGit skips the test where git is not installed.
+func requireGit(t *testing.T) {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
+}
+
+// runGit runs git in dir and returns its trimmed stdout, failing the test
+// unless it exits 0. Identity and signing are set per command, so the commit
+// needs nothing from the global configuration and touches none of it.
+func runGit(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	requireGit(t)
 	cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)...)
 	cmd.Dir = dir
 	out, err := cmd.Output()
@@ -219,6 +224,7 @@ func TestPlanningGate(t *testing.T) {
 // on a detached HEAD — and wherever HEAD cannot be resolved, the gate failing
 // with task.json untouched.
 func TestAdvanceRecordsBase(t *testing.T) {
+	requireGit(t) // each case needs git to resolve — or refuse — HEAD for its own reason
 	t.Run("entering coding records HEAD and the branch", func(t *testing.T) {
 		s := newTestStore(t)
 		gitRoot(t, s.root)
