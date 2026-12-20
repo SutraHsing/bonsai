@@ -1,6 +1,6 @@
 # Bonsai — Agent Guide
 
-Bonsai is an agent-native workflow toolkit (Go CLI + agent assets). It is shaped by light intervention: skills / commands / subagents / AGENTS.md as the interface, and workflow knowledge kept inline in the codebase rather than in external spec trees.
+Bonsai is an agent-native workflow toolkit (Go CLI + agent assets). It is shaped by light intervention: skills / subagents / AGENTS.md as the interface, and workflow knowledge kept inline in the codebase rather than in external spec trees.
 
 ## Conventions
 
