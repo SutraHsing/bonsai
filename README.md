@@ -42,7 +42,7 @@ gitignores its own copy; the asset source keeps no install record).
 
 `bonsai task` owns the task lifecycle: `new <slug> <title>` opens a task,
 `advance [task]` moves it to its next status, refusing the move when its gate
-fails. The phase skills run them for you; when `bonsai` is missing, they stop and
+fails. The skills run them for you; when `bonsai` is missing, they stop and
 ask for it. `list`, `status` and `refs` are there for looking.
 
 ## Philosophy

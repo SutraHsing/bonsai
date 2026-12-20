@@ -9,6 +9,7 @@ The session's entry into the bonsai workflow.
    - Slug given (`/bonsai-start <slug>`): that task. Slug not found → say so, then fall through to the list.
    - No argument, and the session already names a task (hook line or conversation): that task.
    - No argument, no session task: list every unfinished task — slug, status, one-line title from `.bonsai/tasks/*/task.json` — alongside the option to start new work; wait for the choice.
+   - New work: run `bonsai task new <slug> <title>` — slug and title from the request; work that cannot yet be named, ask about first. It creates `.bonsai/tasks/{MM-DD-slug}/` with a `planning` `task.json`, prints the directory, and that new task is the session task. The command fails → say why, then fall through to the list.
 
 2. **Route on the session task's status:**
 

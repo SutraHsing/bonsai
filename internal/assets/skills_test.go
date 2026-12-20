@@ -21,8 +21,9 @@ func skillPath(name string) string { return skillsDir + "/" + name + "/SKILL.md"
 
 // taskJSONWriters lists the ways the assets under fsys or the harness block
 // still write task.json by hand; a clean set returns nil. Checked in order:
-// every phase skill runs bonsai task advance, bonsai-plan also bonsai task
-// new; no bonsai-* skill carries a "status": literal (other skills under
+// every phase skill runs bonsai task advance; bonsai-start runs bonsai task
+// new and no other bonsai-* skill does (the entry skill is where a task
+// opens); no bonsai-* skill carries a "status": literal (other skills under
 // .agents/skills are imported, not ours); the harness block names both
 // commands. The literal is all a test can see of a hand edit — prose that
 // says "set the status" without the JSON is review's to catch.
@@ -35,13 +36,12 @@ func taskJSONWriters(fsys fs.FS, harness string) []string {
 			problems = append(problems, path+": "+err.Error())
 			continue
 		}
-		skill := string(data)
-		if !strings.Contains(skill, advanceCmd) {
+		if !strings.Contains(string(data), advanceCmd) {
 			problems = append(problems, path+": no "+advanceCmd)
 		}
-		if name == "bonsai-plan" && !strings.Contains(skill, newCmd) {
-			problems = append(problems, path+": no "+newCmd)
-		}
+	}
+	if p := lacks(fsys, skillPath("bonsai-start"), newCmd); p != "" {
+		problems = append(problems, p)
 	}
 	entries, err := fs.ReadDir(fsys, skillsDir)
 	if err != nil {
@@ -57,7 +57,11 @@ func taskJSONWriters(fsys fs.FS, harness string) []string {
 				problems = append(problems, path+": "+err.Error())
 				continue
 			}
-			if strings.Contains(string(data), `"status":`) {
+			skill := string(data)
+			if e.Name() != "bonsai-start" && strings.Contains(skill, newCmd) {
+				problems = append(problems, path+": opens the task")
+			}
+			if strings.Contains(skill, `"status":`) {
 				problems = append(problems, path+`: hand-edits "status":`)
 			}
 		}
@@ -81,17 +85,33 @@ func TestSkillsWriteTaskJSONViaCLI(t *testing.T) {
 
 	t.Run("phase skills skip the CLI", func(t *testing.T) {
 		set := cleanSet()
-		set[skillPath("bonsai-plan")] = mapFile(strings.Replace(cleanSkill("bonsai-plan"), newCmd, "mkdir", 1))
+		set[skillPath("bonsai-plan")] = mapFile(strings.Replace(cleanSkill("bonsai-plan"), advanceCmd, "edit task.json", 1))
 		set[skillPath("bonsai-finish")] = mapFile(strings.Replace(cleanSkill("bonsai-finish"), advanceCmd, "edit task.json", 1))
 		wantProblems(t, set, cleanHarness, []string{
-			skillPath("bonsai-plan") + ": no " + newCmd,
+			skillPath("bonsai-plan") + ": no " + advanceCmd,
 			skillPath("bonsai-finish") + ": no " + advanceCmd,
+		})
+	})
+
+	t.Run("start skill skips task new", func(t *testing.T) {
+		set := cleanSet()
+		set[skillPath("bonsai-start")] = mapFile(strings.Replace(cleanSkill("bonsai-start"), newCmd, "mkdir", 1))
+		wantProblems(t, set, cleanHarness, []string{
+			skillPath("bonsai-start") + ": no " + newCmd,
+		})
+	})
+
+	t.Run("another skill opens the task", func(t *testing.T) {
+		set := cleanSet()
+		set[skillPath("bonsai-plan")] = mapFile(cleanSkill("bonsai-start") + cleanSkill("bonsai-plan"))
+		wantProblems(t, set, cleanHarness, []string{
+			skillPath("bonsai-plan") + ": opens the task",
 		})
 	})
 
 	t.Run("a skill hand-edits status", func(t *testing.T) {
 		set := cleanSet()
-		set[skillPath("bonsai-start")] = mapFile("2. set \"status\": \"coding\" in task.json.\n")
+		set[skillPath("bonsai-start")] = mapFile(cleanSkill("bonsai-start") + "2. set \"status\": \"coding\" in task.json.\n")
 		wantProblems(t, set, cleanHarness, []string{
 			skillPath("bonsai-start") + `: hand-edits "status":`,
 		})
@@ -105,13 +125,13 @@ func TestSkillsWriteTaskJSONViaCLI(t *testing.T) {
 	})
 }
 
-// cleanSkill is a SKILL.md body that moves the task through the CLI.
+// cleanSkill is a SKILL.md body that moves the task through the CLI:
+// bonsai-start opens the task, a phase skill advances it.
 func cleanSkill(name string) string {
-	body := "3. only on approval run `" + advanceCmd + " <slug>`.\n"
-	if name == "bonsai-plan" {
-		body = "1. run `" + newCmd + " <slug> <title>`.\n" + body
+	if name == "bonsai-start" {
+		return "1. run `" + newCmd + " <slug> <title>`.\n"
 	}
-	return body
+	return "3. only on approval run `" + advanceCmd + " <slug>`.\n"
 }
 
 const cleanHarness = "run `" + newCmd + "` and `" + advanceCmd + "`.\n"
