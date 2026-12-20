@@ -12,3 +12,4 @@
 
 # Dogfood runtime artifacts
 .bonsai/assets.json
+.zcode/config.json
