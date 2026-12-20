@@ -1,0 +1,630 @@
+package task
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+// sessionEnv is a getenv over a fixed table; a key outside it is unset.
+func sessionEnv(env map[string]string) func(string) string {
+	return func(key string) string { return env[key] }
+}
+
+// sessionPath is the path of a session record file under the store.
+func sessionPath(s *Store, file string) string {
+	return filepath.Join(s.sessionsDir(), file)
+}
+
+// writeSession writes a raw record file into the sessions directory.
+func writeSession(t *testing.T, s *Store, file, content string) {
+	t.Helper()
+	if err := os.MkdirAll(s.sessionsDir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(sessionPath(s, file), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// readSession reads a record file back.
+func readSession(t *testing.T, s *Store, file string) string {
+	t.Helper()
+	data, err := os.ReadFile(sessionPath(s, file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// sessionExists reports whether the record file is on disk.
+func sessionExists(s *Store, file string) bool {
+	_, err := os.Lstat(sessionPath(s, file))
+	return err == nil
+}
+
+func TestSessionIdentity(t *testing.T) {
+	tests := []struct {
+		name         string
+		env          map[string]string
+		wantID       string
+		wantPlatform string
+	}{
+		{
+			"nothing set",
+			map[string]string{},
+			"", "",
+		},
+		{
+			"ZCode",
+			map[string]string{"ZCODE_SESSION_ID": "sess_z", "CLAUDE_SESSION_ID": "sess_z"},
+			"sess_z", platformZCode,
+		},
+		{
+			"only CLAUDE_SESSION_ID: no prefix",
+			map[string]string{"CLAUDE_SESSION_ID": "sess_c"},
+			"sess_c", "",
+		},
+		{
+			"nested: CLAUDECODE wins over ZCode's variables",
+			map[string]string{
+				"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "sess_c",
+				"ZCODE_SESSION_ID": "sess_z", "CLAUDE_SESSION_ID": "sess_z",
+			},
+			"sess_c", platformClaude,
+		},
+		{
+			"empty strings count as unset",
+			map[string]string{"CLAUDECODE": "", "CLAUDE_CODE_SESSION_ID": "sess_c", "ZCODE_SESSION_ID": "", "CLAUDE_SESSION_ID": "sess_c"},
+			"sess_c", "",
+		},
+		{
+			"CLAUDECODE with no id voids the source",
+			map[string]string{"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "", "ZCODE_SESSION_ID": "sess_z"},
+			"", "",
+		},
+		{
+			"invalid Claude Code id voids the source, platform included",
+			map[string]string{"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "../x", "ZCODE_SESSION_ID": "sess_z"},
+			"", "",
+		},
+		{
+			"invalid ZCode id voids the source",
+			map[string]string{"ZCODE_SESSION_ID": "sess/z", "CLAUDE_SESSION_ID": "sess_c"},
+			"", "",
+		},
+		{
+			"invalid unprefixed id voids the source",
+			map[string]string{"CLAUDE_SESSION_ID": "sess c"},
+			"", "",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			id, platform := SessionIdentity(sessionEnv(tt.env))
+			if id != tt.wantID || platform != tt.wantPlatform {
+				t.Errorf("SessionIdentity = %q, %q; want %q, %q", id, platform, tt.wantID, tt.wantPlatform)
+			}
+		})
+	}
+}
+
+func TestSessionIDWhitelist(t *testing.T) {
+	for _, id := range []string{"a", "sess_a", "0-9", "A_Z", "sess_9d9d4487-f107-4f78-924e-eddb6bc87404", strings.Repeat("a", 128)} {
+		if !validSessionID(id) {
+			t.Errorf("validSessionID(%q) = false, want true", id)
+		}
+	}
+	for _, id := range []string{
+		"", ".", "..", "../x", "/x", "x/", `x\`, "a.b", "a b", "a:b", "sé", "a\n",
+		strings.Repeat("a", 129),
+	} {
+		if validSessionID(id) {
+			t.Errorf("validSessionID(%q) = true, want false", id)
+		}
+	}
+}
+
+// TestResolveSession covers the source order and the prefix rule: the first
+// valid id wins, an invalid source falls through to the next, and the
+// environment's platform prefixes the record only for the environment's id.
+func TestResolveSession(t *testing.T) {
+	tests := []struct {
+		name       string
+		envID      string
+		envPlat    string
+		sources    []string
+		wantID     string
+		wantPrefix string
+	}{
+		{
+			"first valid source wins, with no prefix of its own",
+			"sess_env", platformZCode, []string{"sess_stdin", "sess_env", "sess_flag"},
+			"sess_stdin", "",
+		},
+		{
+			"invalid stdin falls through to the environment, keeping its platform",
+			"sess_env", platformZCode, []string{"../x", "sess_env", "sess_flag"},
+			"sess_env", platformZCode,
+		},
+		{
+			"an empty source is no source",
+			"sess_env", platformZCode, []string{"", "sess_env", ""},
+			"sess_env", platformZCode,
+		},
+		{
+			"a flag id over the environment: no prefix",
+			"sess_env", platformZCode, []string{"sess_flag", "sess_env"},
+			"sess_flag", "",
+		},
+		{
+			"the environment without a platform",
+			"sess_env", "", []string{"", "sess_env", ""},
+			"sess_env", "",
+		},
+		{
+			"no environment: the flag alone",
+			"", "", []string{"", "", "sess_flag"},
+			"sess_flag", "",
+		},
+		{
+			"every source invalid is no session",
+			"sess_env", platformZCode, []string{"../x", "", "a/b"},
+			"", "",
+		},
+		{
+			"no sources at all",
+			"", "", nil,
+			"", "",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			id, prefix := ResolveSession(tt.envID, tt.envPlat, tt.sources...)
+			if id != tt.wantID || prefix != tt.wantPrefix {
+				t.Errorf("ResolveSession = %q, %q; want %q, %q", id, prefix, tt.wantID, tt.wantPrefix)
+			}
+		})
+	}
+}
+
+func TestHookSessionID(t *testing.T) {
+	// The shape ZCode 4.2.1 hands a SessionStart hook (both spellings of the
+	// id, camelCase alongside snake_case).
+	zcodeInput := `{"cwd":"/tmp/p","hookEventName":"SessionStart","mode":"guarded","sessionId":"sess_z","source":"fork","hook_event_name":"SessionStart","session_id":"sess_z","transcript_path":"/tmp/t.jsonl","transcriptPath":"/tmp/t.jsonl"}`
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{"snake_case id", `{"session_id":"sess_a","hook_event_name":"SessionStart"}`, "sess_a"},
+		{"ZCode's input", zcodeInput, "sess_z"},
+		{"an id the whitelist rejects still comes through", `{"session_id":"../x"}`, "../x"},
+		{"no id", `{"hook_event_name":"SessionStart"}`, ""},
+		{"only camelCase is not read", `{"sessionId":"sess_a"}`, ""},
+		{"id not a string", `{"session_id":42}`, ""},
+		{"empty input", "", ""},
+		{"malformed", `{"session_id":`, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := HookSessionID(strings.NewReader(tt.in)); got != tt.want {
+				t.Errorf("HookSessionID = %q, want %q", got, tt.want)
+			}
+		})
+	}
+
+	t.Run("unreadable reader", func(t *testing.T) {
+		if got := HookSessionID(errReader{}); got != "" {
+			t.Errorf("HookSessionID = %q, want empty", got)
+		}
+	})
+}
+
+type errReader struct{}
+
+func (errReader) Read([]byte) (int, error) { return 0, errors.New("closed") }
+
+func TestBindWritesRecord(t *testing.T) {
+	s := newTestStore(t)
+	gitRoot(t, s.root)
+
+	if err := s.Bind("12-20-demo", platformZCode, "sess_a"); err != nil {
+		t.Fatalf("Bind: %v", err)
+	}
+	if got, want := readSession(t, s, "zcode-sess_a.json"), "{\n  \"task\": \"12-20-demo\"\n}\n"; got != want {
+		t.Errorf("record = %q, want %q", got, want)
+	}
+	if data, err := os.ReadFile(filepath.Join(s.root, ".bonsai", ".runtime", ".gitignore")); err != nil || string(data) != "*\n" {
+		t.Errorf(".bonsai/.runtime/.gitignore = %q (%v), want %q", data, err, "*\n")
+	}
+
+	// Rebinding replaces: one session, one task.
+	if err := s.Bind("12-20-other", platformZCode, "sess_a"); err != nil {
+		t.Fatalf("rebind: %v", err)
+	}
+	if got := readSession(t, s, "zcode-sess_a.json"); !strings.Contains(got, `"task": "12-20-other"`) {
+		t.Errorf("record after rebind = %q, want the new task", got)
+	}
+	if files, _ := os.ReadDir(s.sessionsDir()); len(files) != 1 {
+		t.Errorf("%d record files, want the one for the session", len(files))
+	}
+
+	// Another platform gets its own file, and no platform gets no prefix.
+	for _, tc := range []struct{ prefix, id, file string }{
+		{platformClaude, "sess_c", "claude-sess_c.json"},
+		{"", "sess_b", "sess_b.json"},
+	} {
+		if err := s.Bind("12-20-demo", tc.prefix, tc.id); err != nil {
+			t.Fatalf("Bind %q: %v", tc.file, err)
+		}
+		if !sessionExists(s, tc.file) {
+			t.Errorf("%s missing", tc.file)
+		}
+	}
+
+	if out := runGit(t, s.root, "status", "--porcelain"); strings.Contains(out, ".bonsai/.runtime") {
+		t.Errorf("git status lists the runtime directory:\n%s", out)
+	}
+}
+
+func TestBindRejectsInvalidID(t *testing.T) {
+	s := newTestStore(t)
+	for _, id := range []string{"", "../x", "a/b"} {
+		err := s.Bind("12-20-demo", platformZCode, id)
+		if err == nil || !strings.Contains(err.Error(), "invalid session id") {
+			t.Errorf("Bind(%q) = %v, want an invalid session id error", id, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(s.root, ".bonsai", ".runtime")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a refused Bind created .bonsai/.runtime, stat err = %v", err)
+	}
+}
+
+// TestLookupBindingNames covers the three names a record may have: the exact
+// one for the platform, and the candidates that find it when bind and the
+// reader disagree about the platform.
+func TestLookupBindingNames(t *testing.T) {
+	tests := []struct {
+		name   string
+		bind   string // prefix Bind wrote with
+		lookup string // prefix LookupBinding is asked with
+	}{
+		{"exact, prefixed", platformZCode, platformZCode},
+		{"exact, unprefixed", "", ""},
+		{"unprefixed finds zcode's record", platformZCode, ""},
+		{"zcode finds the unprefixed record", "", platformZCode},
+		{"claude finds zcode's record", platformZCode, platformClaude},
+		{"zcode finds claude's record", platformClaude, platformZCode},
+		{"unprefixed finds claude's record", platformClaude, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newTestStore(t)
+			addTask(t, s, "12-20-demo", StatusCoding, nil)
+			if err := s.Bind("12-20-demo", tt.bind, "sess_a"); err != nil {
+				t.Fatalf("Bind: %v", err)
+			}
+			got, err := s.LookupBinding(tt.lookup, "sess_a")
+			if err != nil || got != "12-20-demo" {
+				t.Errorf("LookupBinding = %q, %v; want 12-20-demo", got, err)
+			}
+		})
+	}
+
+	t.Run("no record", func(t *testing.T) {
+		s := newTestStore(t)
+		addTask(t, s, "12-20-demo", StatusPlanning, nil)
+		got, err := s.LookupBinding(platformZCode, "sess_a")
+		if err != nil || got != "" {
+			t.Errorf("LookupBinding = %q, %v; want no binding", got, err)
+		}
+	})
+
+	t.Run("invalid id is no binding", func(t *testing.T) {
+		s := newTestStore(t)
+		got, err := s.LookupBinding(platformZCode, "../x")
+		if err != nil || got != "" {
+			t.Errorf("LookupBinding = %q, %v; want no binding", got, err)
+		}
+	})
+}
+
+// TestLookupBindingUnreadableExact pins the exact-name rule: a record under
+// the exact name that fails to parse is no binding, stays on disk, and is not
+// stepped over to a candidate.
+func TestLookupBindingUnreadableExact(t *testing.T) {
+	s := newTestStore(t)
+	addTask(t, s, "12-20-demo", StatusPlanning, nil)
+	writeSession(t, s, "zcode-sess_a.json", "{not json")
+	writeSession(t, s, "sess_a.json", "{\n  \"task\": \"12-20-demo\"\n}\n")
+
+	got, err := s.LookupBinding(platformZCode, "sess_a")
+	if err != nil || got != "" {
+		t.Errorf("LookupBinding = %q, %v; want no binding", got, err)
+	}
+	if data := readSession(t, s, "zcode-sess_a.json"); data != "{not json" {
+		t.Errorf("unreadable record = %q, want it left as written", data)
+	}
+}
+
+// TestLookupBindingStale covers the record's end of life: pointing at no task
+// directory, or at a finished task, gets it deleted and reported as no
+// binding; a task.json that will not parse leaves it alone, binding nothing.
+func TestLookupBindingStale(t *testing.T) {
+	tests := []struct {
+		name      string
+		status    string
+		breakTask func(t *testing.T, s *Store) // nil = the task is intact
+		bound     bool                         // the record still names a live task
+		kept      bool                         // the record stays on disk
+	}{
+		{name: "finished task is unbound from", status: StatusFinished},
+		{name: "unfinished task stays bound", status: StatusReviewing, bound: true, kept: true},
+		{name: "task directory gone", status: StatusPlanning, breakTask: func(t *testing.T, s *Store) {
+			if err := os.RemoveAll(s.dir("12-20-demo")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "task.json gone", status: StatusPlanning, breakTask: func(t *testing.T, s *Store) {
+			if err := os.Remove(s.file("12-20-demo")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "task.json will not parse", status: StatusPlanning, kept: true, breakTask: func(t *testing.T, s *Store) {
+			if err := os.WriteFile(s.file("12-20-demo"), []byte("{not json"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newTestStore(t)
+			addTask(t, s, "12-20-demo", tt.status, nil)
+			if err := s.Bind("12-20-demo", platformZCode, "sess_a"); err != nil {
+				t.Fatalf("Bind: %v", err)
+			}
+			if tt.breakTask != nil {
+				tt.breakTask(t, s)
+			}
+
+			want := ""
+			if tt.bound {
+				want = "12-20-demo"
+			}
+			got, err := s.LookupBinding(platformZCode, "sess_a")
+			if err != nil || got != want {
+				t.Errorf("LookupBinding = %q, %v; want %q", got, err, want)
+			}
+			if exists := sessionExists(s, "zcode-sess_a.json"); exists != tt.kept {
+				t.Errorf("record on disk = %v, want %v", exists, tt.kept)
+			}
+		})
+	}
+}
+
+func TestSessionLine(t *testing.T) {
+	t.Run("bound", func(t *testing.T) {
+		s := newTestStore(t)
+		addTask(t, s, "12-20-demo", StatusPlanning, nil)
+		if err := s.Bind("12-20-demo", platformZCode, "sess_a"); err != nil {
+			t.Fatalf("Bind: %v", err)
+		}
+		got, err := s.SessionLine(platformZCode, "sess_a")
+		if want := "[bonsai] session task: 12-20-demo (planning) → bonsai-plan"; err != nil || got != want {
+			t.Errorf("SessionLine = %q, %v; want %q", got, err, want)
+		}
+	})
+
+	t.Run("bound through a candidate name", func(t *testing.T) {
+		s := newTestStore(t)
+		addTask(t, s, "12-20-demo", StatusCoding, nil)
+		if err := s.Bind("12-20-demo", platformZCode, "sess_a"); err != nil {
+			t.Fatalf("Bind: %v", err)
+		}
+		got, err := s.SessionLine("", "sess_a")
+		if want := "[bonsai] session task: 12-20-demo (coding) → bonsai-code"; err != nil || got != want {
+			t.Errorf("SessionLine = %q, %v; want %q", got, err, want)
+		}
+	})
+
+	t.Run("status without a phase skill has no arrow", func(t *testing.T) {
+		s := newTestStore(t)
+		addTask(t, s, "12-20-demo", "paused", nil)
+		if err := s.Bind("12-20-demo", platformZCode, "sess_a"); err != nil {
+			t.Fatalf("Bind: %v", err)
+		}
+		got, err := s.SessionLine(platformZCode, "sess_a")
+		if want := "[bonsai] session task: 12-20-demo (paused)"; err != nil || got != want {
+			t.Errorf("SessionLine = %q, %v; want %q", got, err, want)
+		}
+	})
+
+	t.Run("unbound, one unfinished task", func(t *testing.T) {
+		s := newTestStore(t)
+		addTask(t, s, "12-20-demo", StatusPlanning, nil)
+		addTask(t, s, "12-20-done", StatusFinished, nil)
+		got, err := s.SessionLine(platformZCode, "sess_a")
+		if want := "[bonsai] no session task · unfinished: 12-20-demo (planning) · /bonsai-start"; err != nil || got != want {
+			t.Errorf("SessionLine = %q, %v; want %q", got, err, want)
+		}
+	})
+
+	t.Run("unbound, several unfinished tasks: counted, not listed", func(t *testing.T) {
+		s := newTestStore(t)
+		addTask(t, s, "12-20-demo", StatusPlanning, nil)
+		addTask(t, s, "12-20-demo2", StatusCoding, nil)
+		got, err := s.SessionLine(platformZCode, "sess_a")
+		if want := "[bonsai] no session task · 2 unfinished · /bonsai-start"; err != nil || got != want {
+			t.Errorf("SessionLine = %q, %v; want %q", got, err, want)
+		}
+	})
+
+	t.Run("unbound behind a stale record: the task that is left", func(t *testing.T) {
+		s := newTestStore(t)
+		addTask(t, s, "12-20-done", StatusFinished, nil)
+		addTask(t, s, "12-20-live", StatusReviewing, nil)
+		if err := s.Bind("12-20-done", platformZCode, "sess_a"); err != nil {
+			t.Fatalf("Bind: %v", err)
+		}
+		got, err := s.SessionLine(platformZCode, "sess_a")
+		if want := "[bonsai] no session task · unfinished: 12-20-live (reviewing) · /bonsai-start"; err != nil || got != want {
+			t.Errorf("SessionLine = %q, %v; want %q", got, err, want)
+		}
+	})
+
+	t.Run("no unfinished task: silence", func(t *testing.T) {
+		s := newTestStore(t)
+		addTask(t, s, "12-20-done", StatusFinished, nil)
+		got, err := s.SessionLine(platformZCode, "sess_a")
+		if err != nil || got != "" {
+			t.Errorf("SessionLine = %q, %v; want silence", got, err)
+		}
+	})
+
+	t.Run("no tasks directory: silence", func(t *testing.T) {
+		s := newTestStore(t)
+		if err := os.RemoveAll(s.tasksDir); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.SessionLine(platformZCode, "sess_a")
+		if err != nil || got != "" {
+			t.Errorf("SessionLine = %q, %v; want silence", got, err)
+		}
+	})
+
+	t.Run("no session: silence", func(t *testing.T) {
+		s := newTestStore(t)
+		addTask(t, s, "12-20-demo", StatusPlanning, nil)
+		for _, id := range []string{"", "../x"} {
+			got, err := s.SessionLine(platformZCode, id)
+			if err != nil || got != "" {
+				t.Errorf("SessionLine(%q) = %q, %v; want silence", id, got, err)
+			}
+		}
+	})
+
+	t.Run("a task.json that will not parse is reported and its record kept", func(t *testing.T) {
+		s := newTestStore(t)
+		addTask(t, s, "12-20-demo", StatusPlanning, nil)
+		addTask(t, s, "12-20-other", StatusPlanning, nil)
+		if err := s.Bind("12-20-demo", platformZCode, "sess_a"); err != nil {
+			t.Fatalf("Bind: %v", err)
+		}
+		if err := os.WriteFile(s.file("12-20-demo"), []byte("{not json"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := s.SessionLine(platformZCode, "sess_a"); err == nil || got != "" {
+			t.Errorf("SessionLine = %q, %v; want the parse error and no line", got, err)
+		}
+		if !sessionExists(s, "zcode-sess_a.json") {
+			t.Error("the record of a task.json that will not parse was deleted")
+		}
+	})
+}
+
+// TestAdvanceClearsSessionBindings covers a task's end of life for its
+// sessions: reaching finished deletes every record naming the task and only
+// those; an advance that stops short, or fails its gate, leaves them alone.
+func TestAdvanceClearsSessionBindings(t *testing.T) {
+	requireGit(t) // entering coding resolves HEAD on the way to a later status
+
+	t.Run("reaching finished clears the task's records", func(t *testing.T) {
+		s := newTestStore(t)
+		addTask(t, s, "12-20-demo", StatusFinishing, nil)
+		addTask(t, s, "12-20-other", StatusFinishing, nil)
+		for _, b := range []struct{ task, prefix, id string }{
+			{"12-20-demo", platformZCode, "sess_a"},
+			{"12-20-demo", "", "sess_b"},
+			{"12-20-other", platformZCode, "sess_c"},
+		} {
+			if err := s.Bind(b.task, b.prefix, b.id); err != nil {
+				t.Fatalf("Bind: %v", err)
+			}
+		}
+		writeSession(t, s, "zcode-broken.json", "{not json")
+
+		if _, err := s.Advance("12-20-demo"); err != nil {
+			t.Fatalf("Advance: %v", err)
+		}
+		for file, kept := range map[string]bool{
+			"zcode-sess_a.json": false,
+			"sess_b.json":       false,
+			"zcode-sess_c.json": true,
+			"zcode-broken.json": true,
+		} {
+			if exists := sessionExists(s, file); exists != kept {
+				t.Errorf("%s on disk = %v, want %v", file, exists, kept)
+			}
+		}
+		if got, err := s.LookupBinding(platformZCode, "sess_c"); err != nil || got != "12-20-other" {
+			t.Errorf("the other task's session = %q, %v; want 12-20-other", got, err)
+		}
+	})
+
+	t.Run("finished without a sessions directory", func(t *testing.T) {
+		s := newTestStore(t)
+		addTask(t, s, "12-20-demo", StatusFinishing, nil)
+		if _, err := s.Advance("12-20-demo"); err != nil {
+			t.Fatalf("Advance: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(s.root, ".bonsai", ".runtime")); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("advance created .bonsai/.runtime, stat err = %v", err)
+		}
+	})
+
+	t.Run("an advance short of finished keeps the record", func(t *testing.T) {
+		s := newTestStore(t)
+		gitRoot(t, s.root)
+		addTask(t, s, "12-20-demo", StatusPlanning, gateFiles)
+		if err := s.Bind("12-20-demo", platformZCode, "sess_a"); err != nil {
+			t.Fatalf("Bind: %v", err)
+		}
+		if _, err := s.Advance("12-20-demo"); err != nil {
+			t.Fatalf("Advance: %v", err)
+		}
+		if got, err := s.LookupBinding(platformZCode, "sess_a"); err != nil || got != "12-20-demo" {
+			t.Errorf("session after planning→coding = %q, %v; want 12-20-demo", got, err)
+		}
+	})
+
+	t.Run("a failed gate keeps the record", func(t *testing.T) {
+		s := newTestStore(t)
+		gitRoot(t, s.root)
+		addTask(t, s, "12-20-demo", StatusPlanning, nil) // no gate files
+		if err := s.Bind("12-20-demo", platformZCode, "sess_a"); err != nil {
+			t.Fatalf("Bind: %v", err)
+		}
+		if _, err := s.Advance("12-20-demo"); err == nil {
+			t.Fatal("Advance should fail the gate")
+		}
+		if got, err := s.LookupBinding(platformZCode, "sess_a"); err != nil || got != "12-20-demo" {
+			t.Errorf("session after a failed gate = %q, %v; want 12-20-demo", got, err)
+		}
+	})
+}
+
+// TestSessionUnfinished keeps the model straight: the hook counts tasks the
+// way Resolve's empty argument does — everything not finished.
+func TestSessionUnfinished(t *testing.T) {
+	s := newTestStore(t)
+	addTask(t, s, "11-14-foo", StatusCoding, nil)
+	addTask(t, s, "11-15-foo", StatusPlanning, nil)
+	addTask(t, s, "11-16-bar", StatusFinished, nil)
+	addTask(t, s, filepath.Join("archive", "2026-11", "11-01-old"), StatusFinished, nil)
+
+	got, err := s.unfinished()
+	if err != nil {
+		t.Fatalf("unfinished: %v", err)
+	}
+	var dirs []string
+	for _, e := range got {
+		dirs = append(dirs, e.Dir)
+	}
+	if want := []string{"11-14-foo", "11-15-foo"}; !reflect.DeepEqual(dirs, want) {
+		t.Errorf("unfinished = %v, want %v", dirs, want)
+	}
+}

@@ -19,13 +19,15 @@ type Link struct {
 
 // Result reports one Init or Update pass, for the caller's summary output.
 type Result struct {
-	Files     []File     // version-managed asset files written (Init: the whole manifest; Update: the ones needing a write)
-	Links     []Link     // skill symlinks under .claude/skills
-	Agents    string     // what happened to AGENTS.md: created, appended, updated, unchanged, or skipped (Update conflict)
-	CLAUDE    bool       // whether CLAUDE.md was linked to AGENTS.md (Init only)
-	Removed   []string   // asset files Update deleted (retired and unmodified)
-	Conflicts []string   // paths Update left alone as differing from the baseline; --force overwrites
-	Platforms []Platform // platforms installed (Init: selected; Update: effective)
+	Files      []File     // version-managed asset files written (Init: the whole manifest; Update: the ones needing a write)
+	Links      []Link     // skill symlinks under .claude/skills
+	Agents     string     // what happened to AGENTS.md: created, appended, updated, unchanged, or skipped (Update conflict)
+	CLAUDE     bool       // whether CLAUDE.md was linked to AGENTS.md (Init only)
+	Removed    []string   // asset files Update deleted (retired and unmodified)
+	Conflicts  []string   // paths Update left alone as differing from the baseline; --force overwrites
+	HooksAdded []Platform // platforms whose SessionStart hook this pass registered (Init: selected; Update: the entry appended)
+	HookNotes  []string   // what to tell the user about hooks.enabled in the hook config, one line each
+	Platforms  []Platform // platforms installed (Init: selected; Update: effective)
 }
 
 // Init installs the workflow assets into dir, the target project root.
@@ -33,7 +35,10 @@ type Result struct {
 // that establishes it here (task.FindRoot is the opposite).
 //
 // Writing order: .bonsai/tasks/, asset files, symlinks, AGENTS.md, CLAUDE.md,
-// and assets.json last so the manifest describes a fully written tree.
+// the SessionStart hook entry in .zcode/config.json (zcode selected), and
+// assets.json last so the manifest describes a fully written tree. The hook
+// config is read and checked before the first write: one that is not the shape
+// the hook needs is an error that leaves nothing half-installed.
 // Init refuses to run over an existing install record: rerunning would
 // rewrite user-modified assets without asking. bonsai update is the sync
 // path for an installed project.
@@ -52,6 +57,13 @@ func Init(dir, version string, platforms []Platform) (Result, error) {
 	}
 	if len(platforms) == 0 {
 		return res, errors.New("at least one platform is required")
+	}
+
+	var hook *hookConfig // read up front, registered once the files are in place
+	if hasPlatform(platforms, PlatformZCode) {
+		if hook, err = readHookConfig(dir); err != nil {
+			return res, err
+		}
 	}
 
 	if err := os.MkdirAll(filepath.Join(dir, ".bonsai", "tasks"), 0o755); err != nil {
@@ -93,7 +105,16 @@ func Init(dir, version string, platforms []Platform) (Result, error) {
 		}
 	}
 
-	if err := writeManifest(dir, version, sha256Hex([]byte(HarnessBlock())), platforms, files); err != nil {
+	var hooks []Platform
+	if hook != nil {
+		registered, err := hook.register(dir)
+		if err != nil {
+			return res, err
+		}
+		res.HookNotes = registered.Notes
+		hooks, res.HooksAdded = []Platform{PlatformZCode}, []Platform{PlatformZCode}
+	}
+	if err := writeManifest(dir, version, sha256Hex([]byte(HarnessBlock())), platforms, hooks, files); err != nil {
 		return res, err
 	}
 	return res, nil
@@ -211,24 +232,41 @@ func ensureSymlink(path, target string) error {
 // manifest is the .bonsai/assets.json schema (v2) — the baseline `bonsai
 // update` diffs against. Harness is the hash of the harness segment the
 // installer intended (the embedded block): a segment that never matched it
-// conflicts on update instead of being overwritten. Symlinks are absent on
-// purpose: init and update rebuild them, they are not versioned.
+// conflicts on update instead of being overwritten. Hooks lists the platforms
+// whose SessionStart hook is registered in their config — .zcode/config.json
+// is a shared file edited in place, not a whole-file asset, so it is not
+// among Files; the record is what tells update the entry went missing.
+// Symlinks are absent on purpose: init and update rebuild them, they are not
+// versioned.
 type manifest struct {
 	Version   string   `json:"version"`
 	Harness   string   `json:"harness"`
 	Platforms []string `json:"platforms,omitempty"`
+	Hooks     []string `json:"hooks,omitempty"`
 	Files     []File   `json:"files"`
 }
 
-func writeManifest(dir, version, harness string, platforms []Platform, files []File) error {
-	names := make([]string, len(platforms))
-	for i, p := range platforms {
-		names[i] = string(p)
-	}
-	data, err := json.MarshalIndent(manifest{Version: version, Harness: harness, Platforms: names, Files: files}, "", "  ")
+func writeManifest(dir, version, harness string, platforms, hooks []Platform, files []File) error {
+	data, err := json.MarshalIndent(manifest{
+		Version:   version,
+		Harness:   harness,
+		Platforms: platformNames(platforms),
+		Hooks:     platformNames(hooks),
+		Files:     files,
+	}, "", "  ")
 	if err != nil {
 		return err
 	}
 	data = append(data, '\n')
 	return os.WriteFile(filepath.Join(dir, ".bonsai", "assets.json"), data, 0o644)
+}
+
+// platformNames spells platforms out for the manifest, where an empty list
+// is omitted.
+func platformNames(platforms []Platform) []string {
+	names := make([]string, len(platforms))
+	for i, p := range platforms {
+		names[i] = string(p)
+	}
+	return names
 }

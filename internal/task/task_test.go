@@ -148,6 +148,29 @@ func TestAdvanceTerminal(t *testing.T) {
 	}
 }
 
+// TestPhaseSkillCoversSuccessors pins the hook's routing table: every state
+// with a successor has a phase skill to name, finished — no successor — has
+// none. bonsai-start's routing is prose in the skill and is not pinned here.
+func TestPhaseSkillCoversSuccessors(t *testing.T) {
+	want := map[string]string{
+		StatusPlanning:  "bonsai-plan",
+		StatusCoding:    "bonsai-code",
+		StatusReviewing: "bonsai-review",
+		StatusFinishing: "bonsai-finish",
+	}
+	for status := range next {
+		if skill, ok := phaseSkill[status]; !ok || skill != want[status] {
+			t.Errorf("phaseSkill[%q] = %q, %v; want %q", status, skill, ok, want[status])
+		}
+	}
+	if len(phaseSkill) != len(next) {
+		t.Errorf("phaseSkill has %d entries, want the %d states with a successor", len(phaseSkill), len(next))
+	}
+	if _, ok := phaseSkill[StatusFinished]; ok {
+		t.Error("phaseSkill maps finished, which has no phase")
+	}
+}
+
 func TestPlanningGate(t *testing.T) {
 	tests := []struct {
 		name    string

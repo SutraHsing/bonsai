@@ -28,3 +28,14 @@ var next = map[string]string{
 	StatusReviewing: StatusFinishing,
 	StatusFinishing: StatusFinished,
 }
+
+// phaseSkill maps a status to the phase skill that runs it: how the session
+// hook routes a session back to its task's phase (bonsai-start's routing is
+// prose in the skill, not this table). Every state with a successor has one;
+// finished has none, here as in next.
+var phaseSkill = map[string]string{
+	StatusPlanning:  "bonsai-plan",
+	StatusCoding:    "bonsai-code",
+	StatusReviewing: "bonsai-review",
+	StatusFinishing: "bonsai-finish",
+}

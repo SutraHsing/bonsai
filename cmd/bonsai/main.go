@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -28,7 +29,8 @@ const rootUsage = `usage: bonsai <command> [args]
 commands:
   init    install the workflow assets into the current directory
   update  sync installed assets against .bonsai/assets.json
-  task    task lifecycle: new, list, status, advance`
+  task    task lifecycle: new, list, status, advance, bind
+  hook    SessionStart hook: one line naming the session task, or silence`
 
 const taskUsage = `usage: bonsai task <command> [args]
 
@@ -37,10 +39,18 @@ commands:
   list                  list unfinished tasks
   status [task]         print a task's status, title, base and branch
   advance [task]        move a task to its next status
+  bind [--session <id>] <task>
+                        bind this session to a task
   refs [task]           print the task docs' inline refs as JSONL
 
 A task argument is the full directory name or its unique slug (the name
 without the MM-DD- prefix); without one, the single unfinished task is used.`
+
+const (
+	hookUsage     = "usage: bonsai hook session-start [--session <id>]"
+	bindUsage     = "usage: bonsai task bind [--session <id>] <task>"
+	hookTrustLine = "ZCode will ask you to trust this workspace's hook at the next session start"
+)
 
 func main() {
 	showVersion := flag.Bool("version", false, "print version and exit")
@@ -79,6 +89,8 @@ func run(args []string) error {
 		return runUpdate(args[1:])
 	case "task":
 		return runTask(args[1:])
+	case "hook":
+		return runHook(args[1:])
 	default:
 		return fmt.Errorf("unknown command %q\n\n%s", args[0], rootUsage)
 	}
@@ -221,6 +233,12 @@ func runInitWith(args []string, stdin io.Reader) error {
 	}
 	fmt.Printf("manifest: %s (version %s)\n", filepath.Join(".bonsai", "assets.json"), version)
 	fmt.Printf("platforms: %s\n", joinPlatforms(res.Platforms))
+	for _, note := range res.HookNotes {
+		fmt.Println(note)
+	}
+	if slices.Contains(res.HooksAdded, assets.PlatformZCode) {
+		fmt.Println(hookTrustLine)
+	}
 	fmt.Println("\nRestart the session, then run /bonsai-start")
 	return nil
 }
@@ -267,6 +285,12 @@ func runUpdate(args []string) error {
 	fmt.Printf("AGENTS.md: harness block %s\n", res.Agents)
 	fmt.Printf("manifest: %s (version %s)\n", filepath.Join(".bonsai", "assets.json"), version)
 	fmt.Printf("platforms: %s\n", joinPlatforms(res.Platforms))
+	for _, note := range res.HookNotes {
+		fmt.Println(note)
+	}
+	if slices.Contains(res.HooksAdded, assets.PlatformZCode) {
+		fmt.Println(hookTrustLine) // only when this pass wrote the entry: trust is asked once
+	}
 	if n := len(res.Conflicts); n > 0 {
 		noun := "conflicts"
 		if n == 1 {
@@ -292,6 +316,8 @@ func runTask(args []string) error {
 		return runStatus(rest)
 	case "advance":
 		return runAdvance(rest)
+	case "bind":
+		return runBind(rest)
 	case "refs":
 		return runRefs(rest)
 	default:
@@ -441,6 +467,53 @@ func baseLine(t task.Task) string {
 	return fmt.Sprintf("base: %s on %s", t.Base, t.Branch)
 }
 
+// runBind records that this session works on the task, for the SessionStart
+// hook to name at every session boundary. The session is --session's, else
+// the environment's (task.SessionIdentity); with no valid id anywhere it is
+// an error — an agent that ran it silently unbound would never know.
+//
+// The options come before the task, as everywhere in bonsai: flag stops at
+// the first non-flag argument, so one written after the task name is left
+// among the arguments, and the command answers with the usage.
+func runBind(args []string) error {
+	fs := cmdFlagSet("task bind", bindUsage)
+	session := fs.String("session", "", "session id (default: the environment's)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 1 {
+		return errors.New(bindUsage)
+	}
+	envID, envPlatform := task.SessionIdentity(os.Getenv)
+	id, prefix := task.ResolveSession(envID, envPlatform, *session, envID)
+	if id == "" {
+		if *session != "" {
+			return fmt.Errorf("invalid session id %q", *session)
+		}
+		return errors.New("no session id (pass --session <id>)")
+	}
+	s, err := openStore()
+	if err != nil {
+		return err
+	}
+	name, err := s.Resolve(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	t, err := s.Load(name)
+	if err != nil {
+		return err
+	}
+	if t.Status == task.StatusFinished {
+		return fmt.Errorf("task %s is finished", name)
+	}
+	if err := s.Bind(name, prefix, id); err != nil {
+		return err
+	}
+	fmt.Printf("%s -> session %s\n", name, id)
+	return nil
+}
+
 func runRefs(args []string) error {
 	fs := cmdFlagSet("task refs", "usage: bonsai task refs [task]")
 	if err := fs.Parse(args); err != nil {
@@ -468,5 +541,80 @@ func runRefs(args []string) error {
 			return err
 		}
 	}
+	return nil
+}
+
+// runHook is the harness's entry into bonsai. The commands speak hook
+// protocols on stdin and stdout rather than to a person.
+func runHook(args []string) error {
+	if len(args) == 0 {
+		return errors.New(hookUsage)
+	}
+	cmd, rest := args[0], args[1:]
+	switch cmd {
+	case "session-start":
+		return runSessionStartHook(rest, os.Stdin)
+	default:
+		return fmt.Errorf("unknown hook command %q\n\n%s", cmd, hookUsage)
+	}
+}
+
+// sessionStartOutput is the SessionStart hook's stdout: strict JSON, the line
+// offered to the agent as additional context.
+type sessionStartOutput struct {
+	HookSpecificOutput struct {
+		HookEventName     string `json:"hookEventName"`
+		AdditionalContext string `json:"additionalContext"`
+	} `json:"hookSpecificOutput"`
+}
+
+// runSessionStartHook prints the one line naming the session's task — or
+// nothing. A hook must never make a session start worse: outside a bonsai
+// project, without a session id, or with nothing to say, it is silent and
+// exits 0 — and so is an unexpected error, which gets one line on stderr to
+// be found by. Only a usage error, a person typing in a terminal, exits
+// non-zero, through the regular path.
+//
+// The session id comes from the hook's stdin first, then the environment,
+// then --session; task.ResolveSession takes the first valid one.
+func runSessionStartHook(args []string, stdin io.Reader) error {
+	fs := cmdFlagSet("hook session-start", hookUsage)
+	session := fs.String("session", "", "session id (default: the hook input, else the environment)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return errors.New(hookUsage)
+	}
+
+	root, err := task.FindRoot()
+	if err != nil {
+		return nil // not a bonsai project: nothing to say
+	}
+	envID, envPlatform := task.SessionIdentity(os.Getenv)
+	id, prefix := task.ResolveSession(envID, envPlatform, task.HookSessionID(stdin), envID, *session)
+	if id == "" {
+		return nil
+	}
+	line, err := task.NewStore(root).SessionLine(prefix, id)
+	if err != nil {
+		return hookFailed(err)
+	}
+	if line == "" {
+		return nil
+	}
+	var out sessionStartOutput
+	out.HookSpecificOutput.HookEventName = "SessionStart"
+	out.HookSpecificOutput.AdditionalContext = line
+	if err := json.NewEncoder(os.Stdout).Encode(out); err != nil {
+		return hookFailed(err)
+	}
+	return nil
+}
+
+// hookFailed reports an unexpected error from inside the hook on stderr, for
+// whoever goes looking, and swallows it so the hook still exits 0.
+func hookFailed(err error) error {
+	fmt.Fprintf(os.Stderr, "bonsai hook session-start: %v\n", err)
 	return nil
 }

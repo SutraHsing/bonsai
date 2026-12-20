@@ -1,0 +1,589 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// sessionVars are the harness's session variables, which go test inherits
+// inside a ZCode or Claude Code session; every "no session" assertion has to
+// clear them first.
+var sessionVars = []string{"ZCODE_SESSION_ID", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDECODE"}
+
+// noSession empties the session variables for the test.
+func noSession(t *testing.T) {
+	t.Helper()
+	for _, key := range sessionVars {
+		t.Setenv(key, "")
+	}
+}
+
+// captureOutput runs f with os.Stdout and os.Stderr piped and returns what
+// each printed.
+func captureOutput(t *testing.T, f func() error) (stdout, stderr string, err error) {
+	t.Helper()
+	outR, outW, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	errR, errW, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldOut, oldErr := os.Stdout, os.Stderr
+	os.Stdout, os.Stderr = outW, errW
+	err = f()
+	outW.Close()
+	errW.Close()
+	os.Stdout, os.Stderr = oldOut, oldErr
+	out, _ := io.ReadAll(outR)
+	errOut, _ := io.ReadAll(errR)
+	return string(out), string(errOut), err
+}
+
+// chdirProject makes a bare bonsai project in a fresh directory and moves
+// into it: .bonsai/tasks exists and nothing else does. go test runs inside
+// this repository, whose own .bonsai/ FindRoot would otherwise find.
+func chdirProject(t *testing.T) {
+	t.Helper()
+	t.Chdir(t.TempDir())
+	if err := os.MkdirAll(filepath.Join(".bonsai", "tasks"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// newTask opens a task through the CLI and returns its directory name.
+func newTask(t *testing.T, slug, title string) string {
+	t.Helper()
+	out, err := captureStdout(t, func() error { return run([]string{"task", "new", slug, title}) })
+	if err != nil {
+		t.Fatalf("task new %s: %v", slug, err)
+	}
+	return filepath.Base(strings.TrimSpace(out))
+}
+
+// bindTask runs `bonsai task bind` with args — the options, then the task —
+// and fails unless it prints want.
+func bindTask(t *testing.T, want string, args ...string) {
+	t.Helper()
+	out, err := captureStdout(t, func() error {
+		return run(append([]string{"task", "bind"}, args...))
+	})
+	if err != nil || out != want {
+		t.Fatalf("bind %q = %q, %v; want %q", args, out, err, want)
+	}
+}
+
+const hookInput = `{"session_id":"sess_a","hook_event_name":"SessionStart"}`
+
+// hookJSON is the hook's stdout for a line, spelled out rather than built
+// with the type: the keys are the contract with the harness.
+func hookJSON(line string) string {
+	return `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"` + line + `"}}` + "\n"
+}
+
+// hookLine runs the SessionStart hook with stdin piped — the way run does
+// once it has dispatched — checks that whatever it printed is its JSON, and
+// returns the line ("" when it kept silent). err is what run returns: nil is
+// exit 0.
+func hookLine(t *testing.T, stdin string, args ...string) (line, stderr string, err error) {
+	t.Helper()
+	var stdout string
+	stdout, stderr, err = captureOutput(t, func() error {
+		return runSessionStartHook(args, strings.NewReader(stdin))
+	})
+	if stdout == "" {
+		return "", stderr, err
+	}
+	var out sessionStartOutput
+	if err := json.Unmarshal([]byte(stdout), &out); err != nil {
+		t.Fatalf("hook stdout is not its JSON: %v\n%q", err, stdout)
+	}
+	if out.HookSpecificOutput.HookEventName != "SessionStart" {
+		t.Errorf("hookEventName = %q, want SessionStart", out.HookSpecificOutput.HookEventName)
+	}
+	return out.HookSpecificOutput.AdditionalContext, stderr, err
+}
+
+// withStdin runs the SessionStart hook, with no arguments, over a piped
+// stdin — for the tests that want its raw stdout and stderr.
+func withStdin(stdin io.Reader) func() error {
+	return func() error { return runSessionStartHook(nil, stdin) }
+}
+
+// TestHookSessionStartStdin pins the hook's contract on its home ground: the
+// id from stdin, strict JSON on stdout and nothing else, the bound line once
+// the session is bound.
+func TestHookSessionStartStdin(t *testing.T) {
+	noSession(t)
+	chdirProject(t)
+	dir := newTask(t, "demo", "Demo")
+
+	stdout, stderr, err := captureOutput(t, withStdin(strings.NewReader(hookInput)))
+	if err != nil || stderr != "" {
+		t.Fatalf("hook = %v, stderr %q; want exit 0 and nothing on stderr", err, stderr)
+	}
+	if want := hookJSON("[bonsai] no session task · unfinished: " + dir + " (planning) · /bonsai-start"); stdout != want {
+		t.Errorf("hook stdout = %q\nwant %q", stdout, want)
+	}
+
+	bindTask(t, dir+" -> session sess_a\n", "--session", "sess_a", "demo")
+	stdout, stderr, err = captureOutput(t, withStdin(strings.NewReader(hookInput)))
+	if err != nil || stderr != "" {
+		t.Fatalf("bound hook = %v, stderr %q; want exit 0 and nothing on stderr", err, stderr)
+	}
+	if want := hookJSON("[bonsai] session task: " + dir + " (planning) → bonsai-plan"); stdout != want {
+		t.Errorf("bound hook stdout = %q\nwant %q", stdout, want)
+	}
+}
+
+// TestHookSessionStartOutsideProject: no .bonsai/ above, nothing to say —
+// with or without a session id, and nothing on stderr either.
+func TestHookSessionStartOutsideProject(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, tt := range []struct {
+		name  string
+		env   map[string]string
+		stdin string
+	}{
+		{"no session", nil, ""},
+		{"stdin id", nil, hookInput},
+		{"environment id", map[string]string{"ZCODE_SESSION_ID": "sess_a"}, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			noSession(t)
+			for key, value := range tt.env {
+				t.Setenv(key, value)
+			}
+			stdout, stderr, err := captureOutput(t, withStdin(strings.NewReader(tt.stdin)))
+			if err != nil || stdout != "" || stderr != "" {
+				t.Errorf("hook = %q, %q, %v; want silence and exit 0", stdout, stderr, err)
+			}
+		})
+	}
+}
+
+// TestHookSessionStartNoSession: no valid id from any source is no session —
+// silent, exit 0 — however a project's tasks might otherwise be worth a line.
+func TestHookSessionStartNoSession(t *testing.T) {
+	noSession(t)
+	chdirProject(t)
+	newTask(t, "demo", "Demo")
+
+	for _, tt := range []struct {
+		name  string
+		stdin string
+		args  []string
+	}{
+		{"empty stdin", "", nil},
+		{"malformed stdin", "{not json", nil},
+		{"stdin without an id", `{"hook_event_name":"SessionStart"}`, nil},
+		{"stdin id off the whitelist", `{"session_id":"../x"}`, nil},
+		{"flag id off the whitelist", "", []string{"--session", "a/b"}},
+		{"empty flag id", "", []string{"--session", ""}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			line, stderr, err := hookLine(t, tt.stdin, tt.args...)
+			if err != nil || line != "" || stderr != "" {
+				t.Errorf("hook = %q, %q, %v; want silence and exit 0", line, stderr, err)
+			}
+		})
+	}
+}
+
+// TestHookSessionStartSources covers the order of the id's sources and the
+// prefix rule: stdin first, then the environment, then --session; an invalid
+// source steps aside for the next; the environment's platform prefixes the
+// lookup only for the environment's own id.
+func TestHookSessionStartSources(t *testing.T) {
+	noSession(t)
+	chdirProject(t)
+	dir := newTask(t, "demo", "Demo")
+	want := "[bonsai] session task: " + dir + " (planning) → bonsai-plan"
+
+	// Bound under ZCode's id: the record is zcode-sess_a.json.
+	t.Setenv("ZCODE_SESSION_ID", "sess_a")
+	bindTask(t, dir+" -> session sess_a\n", "demo")
+	for _, tt := range []struct{ name, stdin string }{
+		{"stdin names the environment's id", hookInput},
+		{"stdin id invalid: the environment's is used", `{"session_id":"../x"}`},
+		{"stdin without an id: the environment's is used", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if line, stderr, err := hookLine(t, tt.stdin); err != nil || stderr != "" || line != want {
+				t.Errorf("hook = %q, %q, %v; want %q", line, stderr, err, want)
+			}
+		})
+	}
+
+	// A Claude Code nested in the ZCode session: stdin names sess_a while the
+	// environment, read harness first, says sess_c. The stdin id wins and
+	// carries no prefix — so the record is found under a candidate name.
+	t.Setenv("CLAUDECODE", "1")
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "sess_c")
+	if line, stderr, err := hookLine(t, hookInput); err != nil || stderr != "" || line != want {
+		t.Errorf("nested: hook = %q, %q, %v; want %q", line, stderr, err, want)
+	}
+
+	// --session alone, bound by slug with the id from the flag: no prefix.
+	noSession(t)
+	bindTask(t, dir+" -> session sess_b\n", "--session", "sess_b", "demo")
+	for _, tt := range []struct {
+		name  string
+		stdin string
+		args  []string
+	}{
+		{"id from --session", "", []string{"--session", "sess_b"}},
+		{"id from stdin", `{"session_id":"sess_b"}`, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if line, stderr, err := hookLine(t, tt.stdin, tt.args...); err != nil || stderr != "" || line != want {
+				t.Errorf("hook = %q, %q, %v; want %q", line, stderr, err, want)
+			}
+		})
+	}
+}
+
+// TestHookSessionStartSilentWhenNothingToSay: a session with no unfinished
+// task to name — none at all, or bound to one that just finished — hears
+// nothing from the hook.
+func TestHookSessionStartSilentWhenNothingToSay(t *testing.T) {
+	noSession(t)
+	t.Setenv("ZCODE_SESSION_ID", "sess_a")
+	chdirProject(t)
+
+	if line, stderr, err := hookLine(t, ""); err != nil || line != "" || stderr != "" {
+		t.Errorf("no tasks: hook = %q, %q, %v; want silence", line, stderr, err)
+	}
+	dir := newTask(t, "demo", "Demo")
+	bindTask(t, dir+" -> session sess_a\n", "demo")
+	taskJSON := filepath.Join(".bonsai", "tasks", dir, "task.json")
+	if err := os.WriteFile(taskJSON, []byte("{\n  \"status\": \"finished\",\n  \"title\": \"Demo\"\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if line, stderr, err := hookLine(t, ""); err != nil || line != "" || stderr != "" {
+		t.Errorf("finished task: hook = %q, %q, %v; want silence", line, stderr, err)
+	}
+}
+
+// TestHookSessionStartBadArgs: a usage error is a person typing in a
+// terminal — it takes the regular path, a non-zero exit and nothing on
+// stdout. The usage travels in the error for the argument mistakes and on
+// stderr for a flag mistake, which is where main prints it either way.
+func TestHookSessionStartBadArgs(t *testing.T) {
+	chdirProject(t)
+	for _, args := range [][]string{
+		{"hook"},
+		{"hook", "bogus"},
+		{"hook", "session-start", "stray"},
+		{"hook", "session-start", "--bogus"},
+	} {
+		stdout, stderr, err := captureOutput(t, func() error { return run(args) })
+		if err == nil {
+			t.Errorf("run(%q) exited 0, want a usage error", args)
+		}
+		if stdout != "" {
+			t.Errorf("run(%q) printed %q on stdout, want it empty", args, stdout)
+		}
+		if reported := err.Error() + stderr; !strings.Contains(reported, "usage: bonsai hook") {
+			t.Errorf("run(%q) reported %q, want the usage", args, reported)
+		}
+	}
+}
+
+// TestHookSessionStartInternalError: what goes wrong inside the hook is
+// reported on stderr, in one line, and the hook still exits 0 with stdout
+// empty — a broken task.json here, which the unfinished count stumbles over.
+func TestHookSessionStartInternalError(t *testing.T) {
+	noSession(t)
+	chdirProject(t)
+	broken := filepath.Join(".bonsai", "tasks", "12-20-broken", "task.json")
+	if err := os.MkdirAll(filepath.Dir(broken), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(broken, []byte("{not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	stdout, stderr, err := captureOutput(t, withStdin(strings.NewReader(hookInput)))
+	if err != nil {
+		t.Fatalf("hook exited non-zero (%v); a hook never makes the session start worse", err)
+	}
+	if stdout != "" {
+		t.Errorf("hook printed %q on stdout beside the error, want it empty", stdout)
+	}
+	if !strings.HasPrefix(stderr, "bonsai hook session-start: ") || !strings.Contains(stderr, "task.json") || strings.Count(stderr, "\n") != 1 {
+		t.Errorf("hook stderr = %q, want one line naming the error and the file", stderr)
+	}
+}
+
+// TestBindWritesRecord covers the happy path: the environment's id names the
+// record, the task is resolved by slug, and the record holds the directory.
+func TestBindWritesRecord(t *testing.T) {
+	noSession(t)
+	t.Setenv("ZCODE_SESSION_ID", "sess_a")
+	chdirProject(t)
+	dir := newTask(t, "demo", "Demo")
+
+	bindTask(t, dir+" -> session sess_a\n", "demo")
+	data, err := os.ReadFile(filepath.Join(".bonsai", ".runtime", "sessions", "zcode-sess_a.json"))
+	if err != nil {
+		t.Fatalf("reading the record: %v", err)
+	}
+	if want := "{\n  \"task\": \"" + dir + "\"\n}\n"; string(data) != want {
+		t.Errorf("record = %q, want %q", data, want)
+	}
+	if data, err := os.ReadFile(filepath.Join(".bonsai", ".runtime", ".gitignore")); err != nil || string(data) != "*\n" {
+		t.Errorf(".bonsai/.runtime/.gitignore = %q (%v), want %q", data, err, "*\n")
+	}
+
+	// --session names another session of the same task: its own record,
+	// unprefixed — the id did not come from the environment. The option comes
+	// before the task and reads the same spelled out or glued to its value.
+	bindTask(t, dir+" -> session sess_b\n", "--session", "sess_b", dir)
+	bindTask(t, dir+" -> session sess_c\n", "--session=sess_c", dir)
+	for _, id := range []string{"sess_b", "sess_c"} {
+		if _, err := os.Stat(filepath.Join(".bonsai", ".runtime", "sessions", id+".json")); err != nil {
+			t.Errorf("the record of %s is missing: %v", id, err)
+		}
+	}
+	if line, _, err := hookLine(t, `{"session_id":"sess_b"}`); err != nil || line != "[bonsai] session task: "+dir+" (planning) → bonsai-plan" {
+		t.Errorf("hook for sess_b = %q, %v; want the session task line", line, err)
+	}
+
+	// Binding again replaces: one session, one task at a time.
+	other := newTask(t, "other", "Other")
+	bindTask(t, other+" -> session sess_a\n", "other")
+	if data, err := os.ReadFile(filepath.Join(".bonsai", ".runtime", "sessions", "zcode-sess_a.json")); err != nil || !strings.Contains(string(data), `"task": "`+other+`"`) {
+		t.Errorf("record after rebinding = %q (%v), want %s", data, err, other)
+	}
+}
+
+// TestBindRequiresSessionID: with no valid id from --session or the
+// environment, bind is an error and writes nothing.
+func TestBindRequiresSessionID(t *testing.T) {
+	noSession(t)
+	chdirProject(t)
+	dir := newTask(t, "demo", "Demo")
+
+	out, err := captureStdout(t, func() error { return run([]string{"task", "bind", "demo"}) })
+	if err == nil || !strings.Contains(err.Error(), "no session id (pass --session <id>)") || out != "" {
+		t.Errorf("bind without a session = %q, %v; want the no session id error", out, err)
+	}
+
+	// An explicit id off the whitelist is refused by name.
+	out, err = captureStdout(t, func() error { return run([]string{"task", "bind", "--session", "../x", "demo"}) })
+	if err == nil || !strings.Contains(err.Error(), `invalid session id "../x"`) || out != "" {
+		t.Errorf("bind with an invalid id = %q, %v; want the invalid session id error", out, err)
+	}
+	if _, err := os.Stat(filepath.Join(".bonsai", ".runtime")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a refused bind left .bonsai/.runtime behind, stat err = %v", err)
+	}
+
+	// An invalid --session steps aside for a valid id in the environment.
+	t.Setenv("ZCODE_SESSION_ID", "sess_a")
+	bindTask(t, dir+" -> session sess_a\n", "--session", "../x", "demo")
+}
+
+// TestBindOptionAfterTaskIsUsageError pins the argument order: the options
+// come before the task. flag stops at the first non-flag argument, so
+// --session written after the task is not read — the command answers with
+// its usage, exits non-zero, and writes no record, however valid the id.
+func TestBindOptionAfterTaskIsUsageError(t *testing.T) {
+	t.Setenv("ZCODE_SESSION_ID", "sess_a") // a plain `bind demo` would succeed
+	chdirProject(t)
+	dir := newTask(t, "demo", "Demo")
+
+	for _, args := range [][]string{
+		{"task", "bind", "demo", "--session", "sess_b"},
+		{"task", "bind", dir, "--session=sess_b"},
+	} {
+		stdout, _, err := captureOutput(t, func() error { return run(args) })
+		if err == nil || !strings.Contains(err.Error(), bindUsage) {
+			t.Errorf("run(%q) = %v, want the usage error", args, err)
+		}
+		if stdout != "" {
+			t.Errorf("run(%q) printed %q, want nothing", args, stdout)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(".bonsai", ".runtime")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a refused bind left .bonsai/.runtime behind, stat err = %v", err)
+	}
+}
+
+// TestBindUsageText pins the usage as written: the bind lines in the task
+// usage, every description of that block starting where the others do, the
+// task line of the root usage, and the one-line usage of the command itself.
+func TestBindUsageText(t *testing.T) {
+	if want := "  bind [--session <id>] <task>\n" + strings.Repeat(" ", 24) + "bind this session to a task\n"; !strings.Contains(taskUsage, want) {
+		t.Errorf("taskUsage lacks\n%q\n%s", want, taskUsage)
+	}
+	// Every description of the command block starts in column 25 — on the
+	// command's line, or, for bind, on the line under it.
+	for _, line := range strings.Split(taskUsage, "\n") {
+		rest, ok := strings.CutPrefix(line, "  ")
+		if !ok {
+			continue // only the command lines are indented two spaces
+		}
+		gap := strings.Index(rest, "  ") // between a command and its description
+		if gap < 0 {
+			continue // bind's own line: its description is the line under it
+		}
+		if start := 2 + gap + (len(rest[gap:]) - len(strings.TrimLeft(rest[gap:], " "))); start != 24 {
+			t.Errorf("%q: description starts in column %d, want 25", strings.TrimSpace(line), start+1)
+		}
+	}
+	if !strings.Contains(rootUsage, "\n  task    task lifecycle: new, list, status, advance, bind\n") {
+		t.Errorf("rootUsage's task line is not as written:\n%s", rootUsage)
+	}
+	if bindUsage != "usage: bonsai task bind [--session <id>] <task>" {
+		t.Errorf("bindUsage = %q", bindUsage)
+	}
+}
+
+// TestBindRejectsFinishedTask: a finished task is no session's task — nor is
+// one that does not exist, nor a mistaken argument list.
+func TestBindRejectsFinishedTask(t *testing.T) {
+	noSession(t)
+	t.Setenv("ZCODE_SESSION_ID", "sess_a")
+	chdirProject(t)
+	dir := newTask(t, "demo", "Demo")
+	if err := os.WriteFile(filepath.Join(".bonsai", "tasks", dir, "task.json"), []byte("{\n  \"status\": \"finished\",\n  \"title\": \"Demo\"\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tt := range []struct {
+		name    string
+		args    []string
+		wantErr string
+	}{
+		{"finished task", []string{"task", "bind", "demo"}, "finished"},
+		{"finished task by directory name", []string{"task", "bind", dir}, "finished"},
+		{"finished task through --session", []string{"task", "bind", "--session", "sess_b", "demo"}, "finished"},
+		{"no such task", []string{"task", "bind", "nope"}, "no task matching"},
+		{"no argument", []string{"task", "bind"}, "usage: bonsai task bind"},
+		{"two arguments", []string{"task", "bind", "demo", "demo"}, "usage: bonsai task bind"},
+		{"option after the task", []string{"task", "bind", "demo", "--session", "sess_b"}, "usage: bonsai task bind"},
+		{"stray flag", []string{"task", "bind", "--stray", "demo"}, "flag provided but not defined"},
+		{"flag without a value", []string{"task", "bind", "--session"}, "flag needs an argument"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			out, _, err := captureOutput(t, func() error { return run(tt.args) })
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("run(%q) = %v, want an error containing %q", tt.args, err, tt.wantErr)
+			}
+			if out != "" {
+				t.Errorf("run(%q) printed %q, want nothing", tt.args, out)
+			}
+		})
+	}
+	if _, err := os.Stat(filepath.Join(".bonsai", ".runtime")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a refused bind left .bonsai/.runtime behind, stat err = %v", err)
+	}
+}
+
+// TestRunInitHookTrustLine covers where init says the hook will need trust:
+// once, when zcode is selected, after any note on the config and before the
+// restart hint — and never without zcode.
+func TestRunInitHookTrustLine(t *testing.T) {
+	t.Run("zcode selected", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		out, err := captureStdout(t, func() error {
+			return runInitWith([]string{"--platform", "codex,zcode"}, strings.NewReader(""))
+		})
+		if err != nil {
+			t.Fatalf("init: %v", err)
+		}
+		if n := strings.Count(out, hookTrustLine); n != 1 {
+			t.Errorf("%d trust lines, want 1:\n%s", n, out)
+		}
+		if trust, restart := strings.Index(out, hookTrustLine), strings.Index(out, "Restart the session"); trust < 0 || restart < trust {
+			t.Errorf("the trust line should come before the restart hint:\n%s", out)
+		}
+	})
+
+	t.Run("zcode not selected", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		out, err := captureStdout(t, func() error {
+			return runInitWith([]string{"--platform", "claude,codex"}, strings.NewReader(""))
+		})
+		if err != nil {
+			t.Fatalf("init: %v", err)
+		}
+		if strings.Contains(out, hookTrustLine) {
+			t.Errorf("init without zcode promised a trust request:\n%s", out)
+		}
+	})
+
+	t.Run("a note on the config comes first", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		if err := os.MkdirAll(".zcode", 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(".zcode", "config.json"), []byte(`{"hooks":{"enabled":false,"events":{}}}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out, err := captureStdout(t, func() error {
+			return runInitWith([]string{"--platform", "zcode"}, strings.NewReader(""))
+		})
+		if err != nil {
+			t.Fatalf("init: %v", err)
+		}
+		note, trust, restart := strings.Index(out, wantHookOffNote), strings.Index(out, hookTrustLine), strings.Index(out, "Restart the session")
+		if note < 0 || trust < note || restart < trust {
+			t.Errorf("want the note, then the trust line, then the restart hint:\n%s", out)
+		}
+	})
+}
+
+// wantHookOffNote is the note on a config whose hooks are switched off, as
+// the user reads it.
+const wantHookOffNote = "hooks.enabled is false in .zcode/config.json; the SessionStart hook stays off until you set it to true"
+
+// TestRunUpdateHookTrustLine covers update's side: the trust line only when
+// this pass wrote the entry — not on a clean pass, not on a conflict, where
+// the summary stays the last line; yes once --force puts the entry back.
+func TestRunUpdateHookTrustLine(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if _, err := captureStdout(t, func() error {
+		return runInitWith([]string{"--platform", "zcode"}, strings.NewReader(""))
+	}); err != nil {
+		t.Fatalf("init: %v", err)
+	}
+
+	out, err := captureStdout(t, func() error { return run([]string{"update"}) })
+	if err != nil {
+		t.Fatalf("clean update: %v", err)
+	}
+	if strings.Contains(out, hookTrustLine) {
+		t.Errorf("a clean update promised a trust request:\n%s", out)
+	}
+
+	if err := os.WriteFile(filepath.Join(".zcode", "config.json"), []byte(`{"hooks":{"enabled":true,"events":{"SessionStart":[]}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err = captureStdout(t, func() error { return run([]string{"update"}) })
+	var ec *exitError
+	if !errors.As(err, &ec) || ec.code != 1 {
+		t.Fatalf("update over a removed entry = %v, want exit code 1", err)
+	}
+	if strings.Contains(out, hookTrustLine) {
+		t.Errorf("a conflicted update promised a trust request:\n%s", out)
+	}
+	if last := out[strings.LastIndex(strings.TrimSuffix(out, "\n"), "\n")+1:]; last != "1 conflict (use --force to overwrite): .zcode/config.json\n" {
+		t.Errorf("last line = %q, want the conflict summary", last)
+	}
+
+	out, err = captureStdout(t, func() error { return run([]string{"update", "--force"}) })
+	if err != nil {
+		t.Fatalf("update --force: %v", err)
+	}
+	if !strings.Contains(out, hookTrustLine) {
+		t.Errorf("update --force wrote the entry without asking for trust:\n%s", out)
+	}
+}

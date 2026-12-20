@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -25,6 +26,13 @@ import (
 // conflicting until forced or brought to the new content. A retired file kept
 // on conflict stays in the manifest at its baseline hash, so later runs keep
 // reporting it — and --force removes it — until resolved.
+//
+// The SessionStart hook is registered in .zcode/config.json: a shared config
+// edited in place, not a whole-file asset, so it is neither hashed nor among
+// the files. The manifest's hooks list is what tells update its entry went
+// missing — removed by hand, it is a conflict kept unregistered until forced,
+// like a kept file, and the record stays for as long. Deselecting zcode takes
+// the entry back out. The config is read and checked before the first write.
 func Update(dir, version string, src fs.FS, files []File, harness string, force bool, platforms []Platform) (Result, error) {
 	var res Result
 
@@ -48,6 +56,15 @@ func Update(dir, version string, src fs.FS, files []File, harness string, force 
 	}
 	res.Platforms = effective
 	live := FilterFiles(files, effective)
+
+	hooked := hasPlatform(effective, PlatformZCode)
+	recorded := slices.Contains(base.Hooks, string(PlatformZCode))
+	var hook *hookConfig
+	if hooked || recorded {
+		if hook, err = readHookConfig(dir); err != nil {
+			return res, err
+		}
+	}
 
 	liveSet := map[string]bool{}
 	for _, f := range live {
@@ -119,8 +136,34 @@ func Update(dir, version string, src fs.FS, files []File, harness string, force 
 		res.Conflicts = append(res.Conflicts, "AGENTS.md")
 	}
 
+	var hooks []Platform
+	if hook != nil {
+		switch {
+		case !hooked: // recorded, zcode no longer selected: the entry goes
+			_, err = hook.unregister(dir)
+		case !hook.hasHook() && recorded && !force:
+			// Removed by hand since the last pass: put back only under
+			// --force, the record staying so it is reported until then.
+			res.Conflicts = append(res.Conflicts, ZCodeConfig)
+		default: // there already, newly adopted, or forced back
+			var registered HookResult
+			if registered, err = hook.register(dir); err == nil {
+				res.HookNotes = registered.Notes
+				if registered.Added {
+					res.HooksAdded = []Platform{PlatformZCode}
+				}
+			}
+		}
+		if err != nil {
+			return res, err
+		}
+		if hooked {
+			hooks = []Platform{PlatformZCode}
+		}
+	}
+
 	next := append(append([]File{}, live...), carried...)
-	if err := writeManifest(dir, version, sha256Hex([]byte(harness)), effective, next); err != nil {
+	if err := writeManifest(dir, version, sha256Hex([]byte(harness)), effective, hooks, next); err != nil {
 		return res, err
 	}
 	return res, nil
@@ -129,7 +172,8 @@ func Update(dir, version string, src fs.FS, files []File, harness string, force 
 // readManifest loads the .bonsai/assets.json baseline, telling an installed
 // project that lost its record apart from a project never initialized. A
 // missing platforms list means the Claude-only era; unknown names error and
-// duplicates collapse into canonical order.
+// duplicates collapse into canonical order. A missing hooks list — every
+// manifest written before the SessionStart hook — means none registered.
 func readManifest(dir string) (manifest, error) {
 	data, err := os.ReadFile(filepath.Join(dir, ".bonsai", "assets.json"))
 	if errors.Is(err, os.ErrNotExist) {

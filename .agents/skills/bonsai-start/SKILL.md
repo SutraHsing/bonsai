@@ -11,6 +11,8 @@ The session's entry into the bonsai workflow.
    - No argument, no session task: list every unfinished task — slug, status, one-line title from `.bonsai/tasks/*/task.json` — alongside the option to start new work; wait for the choice.
    - New work: run `bonsai task new <slug> <title>` — slug and title from the request; work that cannot yet be named, ask about first. It creates `.bonsai/tasks/{MM-DD-slug}/` with a `planning` `task.json`, prints the directory, and that new task is the session task. The command fails → say why, then fall through to the list.
 
+   With the session task settled — new or picked — run `bonsai task bind <task>`; when it fails for want of a session id, say so and carry on unbound.
+
 2. **Route on the session task's status:**
 
    | status | phase skill |

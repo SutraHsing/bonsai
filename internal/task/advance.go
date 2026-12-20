@@ -42,7 +42,8 @@ func planningGate(root, dir string) error {
 // and rewrites task.json. planning→coding also records where the task's
 // changes start — Base and Branch, read from HEAD once the file gate holds —
 // and fails, task.json untouched, where HEAD cannot be resolved. finished is
-// terminal; finishing→finished stamps FinishedAt (RFC 3339).
+// terminal; finishing→finished stamps FinishedAt (RFC 3339) and drops the
+// session records naming the task, so no session is led back to it.
 func (s *Store) Advance(name string) (Task, error) {
 	t, err := s.load(name)
 	if err != nil {
@@ -70,6 +71,9 @@ func (s *Store) Advance(name string) (Task, error) {
 	}
 	if err := s.Save(name, t); err != nil {
 		return Task{}, err
+	}
+	if nextStatus == StatusFinished {
+		s.unbind(name)
 	}
 	return t, nil
 }
