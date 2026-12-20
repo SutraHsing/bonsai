@@ -1,8 +1,6 @@
 # Bonsai — Agent Guide
 
-Bonsai is an agent-native workflow toolkit (Go CLI + agent assets). It is shaped by
-light intervention: skills / commands / subagents / AGENTS.md as the interface, and
-workflow knowledge kept inline in the codebase rather than in external spec trees.
+Bonsai is an agent-native workflow toolkit (Go CLI + agent assets). It is shaped by light intervention: skills / commands / subagents / AGENTS.md as the interface, and workflow knowledge kept inline in the codebase rather than in external spec trees.
 
 ## Conventions
 
@@ -10,17 +8,15 @@ workflow knowledge kept inline in the codebase rather than in external spec tree
 - Documentation lives inline: code comments and this file, not separate spec trees.
 - Hooks are seasoning: a few, small, event-driven; native agent mechanisms come first.
 - Match the surrounding code style; comment density follows the code, not a template.
-- CLAUDE.md is a symlink to AGENTS.md — one guide, whichever your harness loads.
+- CLAUDE.md is a symlink to AGENTS.md: one guide, whichever your harness loads.
 
 # Bonsai Harness Workflow Instructions
 
 The coding agent on this project is harnessed by Bonsai.
 
-A Bonsai task runs through four phase skills: `bonsai-plan` → `bonsai-implement` →
-`bonsai-review` → `bonsai-finish`.
+A Bonsai task runs through four phase skills: `bonsai-plan` → `bonsai-implement` → `bonsai-review` → `bonsai-finish`.
 
-A task's status (in `.bonsai/tasks/*/task.json`:
-planning → executing → reviewing → finishing → finished) is its lifecycle.
+A task's status (in `.bonsai/tasks/*/task.json`: planning → executing → reviewing → finishing → finished) is its lifecycle.
 A session works on at most one unfinished task at a time; `/bonsai-start` establishes it,
 by picking an existing unfinished task, or by starting a new one.
 With no task, discuss the idea; offer to start a task at the end, only on a clear yes.
