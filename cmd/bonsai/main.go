@@ -31,7 +31,7 @@ const taskUsage = `usage: bonsai task <command> [args]
 commands:
   new <slug> <title>    create a planning task in .bonsai/tasks/{MM-DD-slug}
   list                  list unfinished tasks
-  status [task]         print a task's status and title
+  status [task]         print a task's status, title, base and branch
   advance [task]        move a task to its next status
   refs [task]           print the task docs' inline refs as JSONL
 
@@ -274,6 +274,12 @@ func runStatus(args []string) error {
 	}
 	fmt.Printf("Status: %s\n", t.Status)
 	fmt.Printf("Title: %s\n", t.Title)
+	if t.Base != "" {
+		fmt.Printf("Base: %s\n", t.Base)
+		if t.Branch != "" {
+			fmt.Printf("Branch: %s\n", t.Branch)
+		}
+	}
 	return nil
 }
 
@@ -299,7 +305,20 @@ func runAdvance(args []string) error {
 		return err
 	}
 	fmt.Printf("%s -> %s\n", name, t.Status)
+	if t.Base != "" {
+		fmt.Println(baseLine(t))
+	}
 	return nil
+}
+
+// baseLine is the line under an advance's status for a task with a base: the
+// commit its changes start from, with the branch — or, where none is
+// recorded, the detached HEAD it started at.
+func baseLine(t task.Task) string {
+	if t.Branch == "" {
+		return fmt.Sprintf("base: %s (detached HEAD)", t.Base)
+	}
+	return fmt.Sprintf("base: %s on %s", t.Base, t.Branch)
 }
 
 func runRefs(args []string) error {

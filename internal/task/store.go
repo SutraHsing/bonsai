@@ -37,7 +37,8 @@ type Entry struct {
 
 // Store reads and writes the task.json files under one project's
 // .bonsai/tasks/. Every write goes through Save so the file format stays
-// canonical (compact json.Marshal output).
+// canonical (json indented two spaces, newline-terminated, like
+// .bonsai/assets.json).
 type Store struct {
 	root     string
 	tasksDir string
@@ -93,13 +94,14 @@ func (s *Store) List() ([]Entry, error) {
 // Load reads one task's task.json.
 func (s *Store) Load(name string) (Task, error) { return s.load(name) }
 
-// Save marshals t and rewrites the task's task.json.
+// Save rewrites the task's task.json with t. The indentation is what makes a
+// field change legible in the diff and to a session reading the file.
 func (s *Store) Save(name string, t Task) error {
-	data, err := json.Marshal(t)
+	data, err := json.MarshalIndent(t, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(s.file(name), data, 0o644)
+	return os.WriteFile(s.file(name), append(data, '\n'), 0o644)
 }
 
 // Resolve maps a task argument to a task directory name. An empty argument

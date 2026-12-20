@@ -23,4 +23,13 @@ Phase 1 of the workflow. The task docs written here are the contract the coding 
 
    The line stands alone (leading whitespace allowed) and must parse as JSON. `ref` is a repo-relative path plus optional `#fragment`; `reason` only when the prose alone doesn't carry why. A fragment names a symbol for code or a heading anchor for markdown; `#L23` line numbers are a discouraged fallback — they drift. Only the file part is machine-checked. Refs feed both workers — the coder builds against them, the reviewer checks against them — so a file neither consumes is a ref to delete.
 
-6. **Advance on approval.** Present all the task docs to the user and ask for approval to start; only on approval run `bonsai task advance <slug>` — it checks the planning gate and moves the task to `coding` — and continue with the bonsai-code skill.
+6. **Settle where the work lands.** Read the branch state: the current branch, HEAD, what is uncommitted. Ask one question, with your recommendation, whenever:
+
+   - AGENTS.md states no branch convention → a branch, named by the user (recommend the slug); a convention line settles it for later tasks;
+   - on another branch → switch back to an updated main branch, unless this task builds on its unmerged work; a branch still owned by an unfinished task → resolve that task first;
+   - unrelated changes are uncommitted → commit or stash them first: they would enter the review;
+   - HEAD is detached → a branch.
+
+   Then follow the convention where AGENTS.md states one — asking only for the branch name where it leaves naming to the developer — and run the agreed git commands yourself, before advancing.
+
+7. **Advance on approval.** Present the task docs and where the work lands, and ask for approval to start; only on approval run `bonsai task advance <slug>` — it checks the planning gate, records the base commit and branch, and moves the task to `coding` — and continue with the bonsai-code skill.

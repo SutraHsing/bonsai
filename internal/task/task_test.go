@@ -1,7 +1,10 @@
 package task
 
 import (
+	"bytes"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -51,6 +54,38 @@ var gateFiles = map[string]string{
 	"implement.md": "# Implement\n{\"ref\": \"internal/task/task.go\", \"reason\": \"status constants\"}\n",
 }
 
+// gitRoot turns root into a git repository on main with one commit — what
+// advancing into coding needs, since it records HEAD. Whatever is already
+// under root is that commit.
+func gitRoot(t *testing.T, root string) {
+	t.Helper()
+	runGit(t, root, "-c", "init.defaultBranch=main", "init", "-q")
+	runGit(t, root, "add", "-A")
+	runGit(t, root, "commit", "-q", "-m", "init")
+}
+
+// runGit runs git in dir and returns its trimmed stdout, failing the test
+// unless it exits 0. Identity and signing are set per command, so the commit
+// needs nothing from the global configuration and touches none of it. Tests
+// skip where git is not installed.
+func runGit(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)...)
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			t.Fatalf("git %s: %s", strings.Join(args, " "), exit.Stderr)
+		}
+		t.Fatalf("git %s: %v", strings.Join(args, " "), err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
 func TestAdvanceLifecycle(t *testing.T) {
 	tests := []struct {
 		name string
@@ -67,6 +102,7 @@ func TestAdvanceLifecycle(t *testing.T) {
 			s := newTestStore(t)
 			files := map[string]string(nil)
 			if tt.from == StatusPlanning {
+				gitRoot(t, s.root) // entering coding records HEAD
 				files = gateFiles
 			}
 			addTask(t, s, "11-15-"+tt.from, tt.from, files)
@@ -153,6 +189,9 @@ func TestPlanningGate(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			s := newTestStore(t)
+			if tt.wantErr == "" {
+				gitRoot(t, s.root) // a passing gate goes on to record HEAD
+			}
 			addTask(t, s, "11-15-gate", StatusPlanning, tt.files)
 
 			got, err := s.Advance("11-15-gate")
@@ -170,6 +209,113 @@ func TestPlanningGate(t *testing.T) {
 			}
 			if !strings.Contains(err.Error(), tt.wantErr) {
 				t.Errorf("error %q should mention %q", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+// TestAdvanceRecordsBase covers the base and branch recorded as a task enters
+// coding: taken from HEAD, left alone by later transitions, the branch empty
+// on a detached HEAD — and wherever HEAD cannot be resolved, the gate failing
+// with task.json untouched.
+func TestAdvanceRecordsBase(t *testing.T) {
+	t.Run("entering coding records HEAD and the branch", func(t *testing.T) {
+		s := newTestStore(t)
+		gitRoot(t, s.root)
+		addTask(t, s, "12-20-demo", StatusPlanning, gateFiles)
+
+		got, err := s.Advance("12-20-demo")
+		if err != nil {
+			t.Fatalf("Advance: %v", err)
+		}
+		if want := runGit(t, s.root, "rev-parse", "HEAD"); got.Base != want {
+			t.Errorf("base = %q, want HEAD %q", got.Base, want)
+		}
+		if got.Branch != "main" {
+			t.Errorf("branch = %q, want main", got.Branch)
+		}
+		if reloaded, err := s.Load("12-20-demo"); err != nil || reloaded != got {
+			t.Errorf("task.json on disk = %+v (%v), want %+v", reloaded, err, got)
+		}
+	})
+
+	t.Run("later transitions leave base and branch alone", func(t *testing.T) {
+		s := newTestStore(t)
+		gitRoot(t, s.root)
+		addTask(t, s, "12-20-demo", StatusPlanning, gateFiles)
+		first, err := s.Advance("12-20-demo")
+		if err != nil {
+			t.Fatalf("Advance into coding: %v", err)
+		}
+		for _, status := range []string{StatusReviewing, StatusFinishing, StatusFinished} {
+			got, err := s.Advance("12-20-demo")
+			if err != nil {
+				t.Fatalf("Advance to %s: %v", status, err)
+			}
+			if got.Base != first.Base || got.Branch != first.Branch {
+				t.Errorf("at %s: base/branch = %q/%q, want %q/%q", status, got.Base, got.Branch, first.Base, first.Branch)
+			}
+		}
+	})
+
+	t.Run("detached HEAD records the base only", func(t *testing.T) {
+		s := newTestStore(t)
+		gitRoot(t, s.root)
+		runGit(t, s.root, "checkout", "-q", "--detach")
+		addTask(t, s, "12-20-loose", StatusPlanning, gateFiles)
+
+		got, err := s.Advance("12-20-loose")
+		if err != nil {
+			t.Fatalf("Advance: %v", err)
+		}
+		if want := runGit(t, s.root, "rev-parse", "HEAD"); got.Base != want || got.Branch != "" {
+			t.Errorf("base/branch = %q/%q, want %q and none", got.Base, got.Branch, want)
+		}
+		data, err := os.ReadFile(s.file("12-20-loose"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(data), `"branch"`) {
+			t.Errorf("task.json records a branch on a detached HEAD:\n%s", data)
+		}
+	})
+
+	// Each case leaves HEAD unresolvable for its own reason; the gate must
+	// fail naming it and write nothing.
+	tests := []struct {
+		name       string
+		setup      func(t *testing.T, root string)
+		wantReason string
+	}{
+		{"outside a git repository", func(*testing.T, string) {}, "not a git repository"},
+		{"repository without commits", func(t *testing.T, root string) {
+			runGit(t, root, "-c", "init.defaultBranch=main", "init", "-q")
+		}, "no commits yet"},
+		{"git not on PATH", func(t *testing.T, root string) {
+			gitRoot(t, root)
+			t.Setenv("PATH", t.TempDir()) // an empty directory: git is on no path
+		}, "git not found on PATH"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newTestStore(t)
+			tt.setup(t, s.root)
+			addTask(t, s, "12-20-demo", StatusPlanning, gateFiles)
+			before, err := os.ReadFile(s.file("12-20-demo"))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			_, err = s.Advance("12-20-demo")
+			if err == nil || !strings.Contains(err.Error(), "cannot resolve HEAD") || !strings.Contains(err.Error(), tt.wantReason) {
+				t.Fatalf("Advance = %v, want a cannot resolve HEAD error naming %q", err, tt.wantReason)
+			}
+			after, err := os.ReadFile(s.file("12-20-demo"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(after, before) {
+				t.Errorf("task.json changed under a failed gate:\n%s", after)
 			}
 		})
 	}
@@ -249,7 +395,7 @@ func TestNew(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := `{"status":"planning","title":"a title"}`; string(data) != want {
+	if want := "{\n  \"status\": \"planning\",\n  \"title\": \"a title\"\n}\n"; string(data) != want {
 		t.Errorf("task.json = %q, want %q", data, want)
 	}
 }

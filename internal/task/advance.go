@@ -39,8 +39,10 @@ func planningGate(root, dir string) error {
 }
 
 // Advance moves a task to its next status after passing the transition gate,
-// and rewrites task.json. finished is terminal; finishing→finished stamps
-// FinishedAt (RFC 3339).
+// and rewrites task.json. planning→coding also records where the task's
+// changes start — Base and Branch, read from HEAD once the file gate holds —
+// and fails, task.json untouched, where HEAD cannot be resolved. finished is
+// terminal; finishing→finished stamps FinishedAt (RFC 3339).
 func (s *Store) Advance(name string) (Task, error) {
 	t, err := s.load(name)
 	if err != nil {
@@ -54,6 +56,13 @@ func (s *Store) Advance(name string) (Task, error) {
 		if err := g(s.root, s.dir(name)); err != nil {
 			return Task{}, fmt.Errorf("task %s: %s -> %s gate failed: %w", name, t.Status, nextStatus, err)
 		}
+	}
+	if nextStatus == StatusCoding {
+		base, branch, err := head(s.root)
+		if err != nil {
+			return Task{}, fmt.Errorf("task %s: %s -> %s gate failed: cannot resolve HEAD: %w", name, t.Status, nextStatus, err)
+		}
+		t.Base, t.Branch = base, branch
 	}
 	t.Status = nextStatus
 	if nextStatus == StatusFinished {
