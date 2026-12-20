@@ -18,7 +18,7 @@ A Bonsai task runs through four phase skills: `bonsai-plan` → `bonsai-code` �
 
 A task's status (in `.bonsai/tasks/*/task.json`: planning → coding → reviewing → finishing → finished) is its lifecycle.
 `task.json` is written by the bonsai CLI alone: `bonsai task new` opens a task, `bonsai task advance` moves it.
-When `bonsai` is missing, stop and tell the user; when the CLI rejects a move, fix what it names and rerun.
+When `bonsai` is missing, stop and ask the user.
 A session works on at most one unfinished task at a time; `/bonsai-start` establishes it,
 by picking an existing unfinished task, or by starting a new one.
 With no task, discuss the idea; offer to start a task at the end, only on a clear yes.
