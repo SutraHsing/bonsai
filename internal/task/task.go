@@ -23,6 +23,6 @@ const (
 var next = map[string]string{
 	StatusPlanning:     StatusImplementing,
 	StatusImplementing: StatusReviewing,
-	StatusReviewing: StatusFinishing,
-	StatusFinishing: StatusFinished,
+	StatusReviewing:    StatusFinishing,
+	StatusFinishing:    StatusFinished,
 }
