@@ -12,6 +12,7 @@ by picking an existing unfinished task, or by starting a new one.
 With no task, discuss the idea; offer to start a task at the end, only on a clear yes.
 Every phase transition pauses for the user: summarize, present, and advance on approval.
 
-Inline refs in the task docs (`{"ref": "path"}` lines beside the prose) anchor
-subagent context to this file, to code and its comments, and to docs reached
-by pointers — there is no separate spec tree.
+Inline refs in the task docs (```` ```ref ```` fenced blocks beside the prose, one
+`{"ref": "path"}` JSON object per line) anchor subagent context to this file,
+to code and its comments, and to docs reached by pointers — there is no
+separate spec tree.
