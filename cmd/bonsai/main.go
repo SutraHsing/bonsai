@@ -437,12 +437,23 @@ func runStatus(args []string) error {
 // runAdvance moves a task to its next status. --worktree names the linked
 // git worktree holding the task's code, recorded by the one transition that
 // takes it, into coding; the options come before the task, as everywhere in
-// bonsai.
+// bonsai. Given an empty value it is a usage error, not the option left
+// out: Advance reads an empty string as no option at all, and would record
+// the checkout without a word.
 func runAdvance(args []string) error {
 	fs := cmdFlagSet("task advance", advanceUsage)
 	worktree := fs.String("worktree", "", "linked worktree holding the task's code")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	worktreeGiven := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "worktree" {
+			worktreeGiven = true
+		}
+	})
+	if worktreeGiven && *worktree == "" {
+		return fmt.Errorf("--worktree needs a directory (omit it when the code lives in the checkout)\n\n%s", advanceUsage)
 	}
 	arg, err := taskArg(fs)
 	if err != nil {

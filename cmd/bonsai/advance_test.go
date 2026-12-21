@@ -210,6 +210,77 @@ func TestAdvanceFlagMistakeIsUsageError(t *testing.T) {
 	}
 }
 
+// TestAdvanceEmptyWorktreeIsUsageError: --worktree given an empty value is
+// not the option left out. Advance takes an empty string as no option, so
+// let through, it would record the checkout as the task's base and print no
+// worktree line — the one transition that records one, spent on an empty
+// variable. It is a usage error: the reason and the command's own usage
+// travel in the error, stdout stays empty, and nothing moves.
+func TestAdvanceEmptyWorktreeIsUsageError(t *testing.T) {
+	gitProject(t)
+	dir := planTask(t, "demo", "Demo")
+	file := filepath.Join(".bonsai", "tasks", dir, "task.json")
+	before, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, args := range [][]string{
+		{"task", "advance", "--worktree", "", dir},
+		{"task", "advance", "--worktree=", dir},
+	} {
+		stdout, _, err := captureOutput(t, func() error { return run(args) })
+		if err == nil || !strings.Contains(err.Error(), "--worktree needs a directory") || !strings.Contains(err.Error(), advanceUsage) {
+			t.Errorf("run(%q) = %v, want the usage error naming the empty --worktree", args, err)
+		}
+		if stdout != "" {
+			t.Errorf("run(%q) printed %q, want nothing", args, stdout)
+		}
+	}
+	if after, err := os.ReadFile(file); err != nil || !bytes.Equal(after, before) {
+		t.Errorf("task.json changed under a refused advance (%v):\n%s", err, after)
+	}
+	out, err := captureStdout(t, func() error { return run([]string{"task", "status", dir}) })
+	if err != nil || !strings.HasPrefix(out, "Status: planning\n") {
+		t.Errorf("status = %q, %v; want the task still in planning", out, err)
+	}
+}
+
+// TestAdvanceWithoutWorktree is the other side of the empty value refused
+// above: the option left out is the flow that works in the checkout, and the
+// command carries on as before — the task moves to coding, base and branch
+// come from the checkout's HEAD, and neither the advance nor status speaks of
+// a worktree. The CLI cannot tell a forgotten option from this and does not
+// try; the refusal above is for the option given with nothing.
+func TestAdvanceWithoutWorktree(t *testing.T) {
+	root := gitProject(t)
+	dir := planTask(t, "demo", "Demo")
+	head := runGit(t, root, "rev-parse", "HEAD")
+
+	out, err := captureStdout(t, func() error { return run([]string{"task", "advance", dir}) })
+	if err != nil {
+		t.Fatalf("advance: %v", err)
+	}
+	if want := dir + " -> coding\nbase: " + head + " on main\n"; out != want {
+		t.Errorf("advance = %q, want %q", out, want)
+	}
+	data, err := os.ReadFile(filepath.Join(".bonsai", "tasks", dir, "task.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "worktree") {
+		t.Errorf("task.json speaks of a worktree:\n%s", data)
+	}
+
+	out, err = captureStdout(t, func() error { return run([]string{"task", "status", dir}) })
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+	if want := "Status: coding\nTitle: Demo\nBase: " + head + "\nBranch: main\n"; out != want {
+		t.Errorf("status = %q, want %q", out, want)
+	}
+}
+
 // TestAdvanceRefusesWorktree: a path that is no linked worktree of this
 // repository stops the advance with the reason, nothing on stdout, and
 // task.json as it was — and the task stays in planning.
