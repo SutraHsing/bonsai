@@ -10,7 +10,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -48,11 +47,22 @@ A task argument is the full directory name or its unique slug (the name
 without the MM-DD- prefix); without one, the single unfinished task is used.`
 
 const (
-	advanceUsage  = "usage: bonsai task advance [--worktree <dir>] [task]"
-	hookUsage     = "usage: bonsai hook session-start [--session <id>]"
-	bindUsage     = "usage: bonsai task bind [--session <id>] <task>"
-	hookTrustLine = "ZCode will ask you to trust this workspace's hook at the next session start"
+	advanceUsage = "usage: bonsai task advance [--worktree <dir>] [task]"
+	hookUsage    = "usage: bonsai hook session-start [--session <id>]"
+	bindUsage    = "usage: bonsai task bind [--session <id>] <task>"
 )
+
+// hookTrustLine is what init and update tell the user about trusting the hook
+// they just registered on platform p.
+func hookTrustLine(p assets.Platform) string {
+	switch p {
+	case assets.PlatformClaude:
+		return "Claude Code holds the hook until you accept this workspace's trust prompt; review it with /hooks"
+	case assets.PlatformZCode:
+		return "ZCode will ask you to trust this workspace's hook at the next session start"
+	}
+	return ""
+}
 
 func main() {
 	showVersion := flag.Bool("version", false, "print version and exit")
@@ -238,8 +248,10 @@ func runInitWith(args []string, stdin io.Reader) error {
 	for _, note := range res.HookNotes {
 		fmt.Println(note)
 	}
-	if slices.Contains(res.HooksAdded, assets.PlatformZCode) {
-		fmt.Println(hookTrustLine)
+	for _, p := range res.HooksAdded {
+		if line := hookTrustLine(p); line != "" {
+			fmt.Println(line)
+		}
 	}
 	fmt.Println("\nRestart the session, then run /bonsai-start")
 	return nil
@@ -290,8 +302,10 @@ func runUpdate(args []string) error {
 	for _, note := range res.HookNotes {
 		fmt.Println(note)
 	}
-	if slices.Contains(res.HooksAdded, assets.PlatformZCode) {
-		fmt.Println(hookTrustLine) // only when this pass wrote the entry: trust is asked once
+	for _, p := range res.HooksAdded { // only when this pass wrote the entry: trust is asked once
+		if line := hookTrustLine(p); line != "" {
+			fmt.Println(line)
+		}
 	}
 	if n := len(res.Conflicts); n > 0 {
 		noun := "conflicts"
@@ -613,9 +627,23 @@ func runSessionStartHook(args []string, stdin io.Reader) error {
 		return errors.New(hookUsage)
 	}
 
-	root, err := task.FindRoot()
-	if err != nil {
-		return nil // not a bonsai project: nothing to say
+	// Claude Code's hook runs in the session's current directory, which follows
+	// a cd into a task worktree — where a .bonsai/ sits with no tasks or
+	// session records of its own. CLAUDE_PROJECT_DIR anchors the session at
+	// startup and does not drift; fall back to the current directory when it
+	// is unset, missing, or leads nowhere (ZCode sets no such variable).
+	var root string
+	if dir := os.Getenv("CLAUDE_PROJECT_DIR"); dir != "" {
+		if r, err := task.FindRootFrom(dir); err == nil {
+			root = r
+		}
+	}
+	if root == "" {
+		r, err := task.FindRoot()
+		if err != nil {
+			return nil // not a bonsai project: nothing to say
+		}
+		root = r
 	}
 	envID, envPlatform := task.SessionIdentity(os.Getenv)
 	id, prefix := task.ResolveSession(envID, envPlatform, task.HookSessionID(stdin), envID, *session)

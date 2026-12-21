@@ -33,17 +33,23 @@ It installs the agent assets — skills, subagents in each selected platform's
 format, the `/bonsai-start` entry skill, and a harness block in AGENTS.md —
 and records what it wrote in `.bonsai/assets.json`. When `claude` is among the
 selected platforms, skills are also linked under `.claude/skills` and CLAUDE.md
-is linked to AGENTS.md. When `zcode` is among them, a SessionStart hook is
-registered too: at every session start it names the session's task, or points to
-`/bonsai-start` when the session has no task. ZCode asks you to trust the
-workspace's hooks at the next session start — trust it once;
-to switch the hook off, set `"enabled": false` on its entry in
-`.zcode/config.json`. Restart your agent session and run `/bonsai-start`.
+is linked to AGENTS.md. When `claude` or `zcode` is selected, a SessionStart
+hook is registered in that platform's project config — `.claude/settings.json`
+or `.zcode/config.json`: at session start, resume, and compact it names the
+session's task, or points to `/bonsai-start` when the session has no task.
+Claude Code holds the hook until you accept the workspace trust prompt; review
+it with `/hooks`. To switch the Claude Code hook off, delete its entry or set
+`"disableAllHooks": true` in `.claude/settings.json`. ZCode asks you to trust
+the workspace's hooks at the next session start — trust it once; to switch the
+hook off, set `"enabled": false` on its entry in `.zcode/config.json`.
+Restart your agent session and run `/bonsai-start`.
 
-Commit `.bonsai/assets.json`: it is the baseline `bonsai update` syncs your
-installed assets against when a newer binary ships changes — locally modified
-files are kept and reported, `--force` overwrites them (this repository
-gitignores its own copy; the asset source keeps no install record).
+Commit `.bonsai/assets.json` and, when `claude` is selected,
+`.claude/settings.json`: the manifest is the baseline `bonsai update` syncs
+your installed assets against when a newer binary ships changes — locally
+modified files are kept and reported, `--force` overwrites them (this
+repository gitignores its own copies; the asset source keeps no install
+record).
 
 `bonsai task` owns the task lifecycle: `new <slug> <title>` opens a task,
 `advance [task]` moves it to its next status, refusing the move when its gate

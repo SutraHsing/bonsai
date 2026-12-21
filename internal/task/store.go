@@ -17,6 +17,17 @@ func FindRoot() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return FindRootFrom(dir)
+}
+
+// FindRootFrom walks up from dir to the nearest ancestor that holds a .bonsai/
+// directory, the project root marker. dir is made absolute first, so a
+// relative starting point resolves against the current directory.
+func FindRootFrom(dir string) (string, error) {
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
 	for {
 		if fi, err := os.Stat(filepath.Join(dir, ".bonsai")); err == nil && fi.IsDir() {
 			return dir, nil

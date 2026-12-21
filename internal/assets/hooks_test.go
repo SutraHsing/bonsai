@@ -63,7 +63,7 @@ func hookConfigPath(dir string) string {
 
 func TestHookRegisterCreatesFile(t *testing.T) {
 	dir := t.TempDir()
-	res, err := RegisterHook(dir)
+	res, err := RegisterHook(dir, PlatformZCode)
 	if err != nil {
 		t.Fatalf("RegisterHook: %v", err)
 	}
@@ -73,7 +73,7 @@ func TestHookRegisterCreatesFile(t *testing.T) {
 	if got := readDisk(t, dir, ZCodeConfig); got != wantHookFile {
 		t.Errorf(".zcode/config.json =\n%s\nwant\n%s", got, wantHookFile)
 	}
-	if ok, err := HookRegistered(dir); err != nil || !ok {
+	if ok, err := HookRegistered(dir, PlatformZCode); err != nil || !ok {
 		t.Errorf("HookRegistered = %v, %v; want true", ok, err)
 	}
 
@@ -82,7 +82,7 @@ func TestHookRegisterCreatesFile(t *testing.T) {
 	if err := os.Chmod(hookConfigPath(dir), 0o444); err != nil {
 		t.Fatal(err)
 	}
-	res, err = RegisterHook(dir)
+	res, err = RegisterHook(dir, PlatformZCode)
 	if err != nil {
 		t.Fatalf("second RegisterHook: %v", err)
 	}
@@ -102,7 +102,7 @@ func TestHookRegisterBlankFile(t *testing.T) {
 		t.Run(blank.name, func(t *testing.T) {
 			dir := t.TempDir()
 			writeDisk(t, dir, ZCodeConfig, blank.content)
-			res, err := RegisterHook(dir)
+			res, err := RegisterHook(dir, PlatformZCode)
 			if err != nil || !res.Added || res.Notes != nil {
 				t.Fatalf("RegisterHook = %+v, %v; want Added and no notes", res, err)
 			}
@@ -121,7 +121,7 @@ func TestHookRegisterPreservesOtherKeys(t *testing.T) {
 	const before = `{"model":"gpt&<p>","limits":{"a":1.0,"b":1e3,"c":123456789012345678901234567890,"d":-0.5,"e":9007199254740993},"ui":{"title":"<y & z>"},"z":1,"hooks":{"events":{"Stop":[{"hooks":[{"type":"command","command":"echo stop"}]}]}}}`
 	writeDisk(t, dir, ZCodeConfig, before)
 
-	res, err := RegisterHook(dir)
+	res, err := RegisterHook(dir, PlatformZCode)
 	if err != nil {
 		t.Fatalf("RegisterHook: %v", err)
 	}
@@ -168,10 +168,10 @@ func TestHookRegisterExistingEntryUntouched(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if ok, err := HookRegistered(dir); err != nil || !ok {
+	if ok, err := HookRegistered(dir, PlatformZCode); err != nil || !ok {
 		t.Fatalf("HookRegistered = %v, %v; want true", ok, err)
 	}
-	res, err := RegisterHook(dir)
+	res, err := RegisterHook(dir, PlatformZCode)
 	if err != nil {
 		t.Fatalf("RegisterHook: %v", err)
 	}
@@ -190,7 +190,7 @@ func TestHookRegisterAppendsAtEnd(t *testing.T) {
 	const before = `{"hooks":{"enabled":true,"events":{"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"echo mine"}]},{"hooks":[{"type":"command","command":"echo yours"},{"type":"prompt","prompt":"hi"}]}]}}}`
 	writeDisk(t, dir, ZCodeConfig, before)
 
-	res, err := RegisterHook(dir)
+	res, err := RegisterHook(dir, PlatformZCode)
 	if err != nil {
 		t.Fatalf("RegisterHook: %v", err)
 	}
@@ -215,7 +215,7 @@ func TestHookRegisterEnabledNotes(t *testing.T) {
 	t.Run("false stays false, with the note", func(t *testing.T) {
 		dir := t.TempDir()
 		writeDisk(t, dir, ZCodeConfig, `{"hooks":{"enabled":false,"events":{"SessionStart":[{"hooks":[{"type":"command","command":"echo mine"}]}]}}}`)
-		res, err := RegisterHook(dir)
+		res, err := RegisterHook(dir, PlatformZCode)
 		if err != nil || !res.Added || !reflect.DeepEqual(res.Notes, []string{hookOffNote}) {
 			t.Fatalf("RegisterHook = %+v, %v; want Added and the off note", res, err)
 		}
@@ -228,7 +228,7 @@ func TestHookRegisterEnabledNotes(t *testing.T) {
 	t.Run("absent with other hooks: written, with the note", func(t *testing.T) {
 		dir := t.TempDir()
 		writeDisk(t, dir, ZCodeConfig, `{"hooks":{"events":{"Stop":[{"hooks":[{"type":"command","command":"echo stop"}]}],"SessionStart":[{"hooks":[{"type":"command","command":"echo mine"}]}]}}}`)
-		res, err := RegisterHook(dir)
+		res, err := RegisterHook(dir, PlatformZCode)
 		if err != nil || !res.Added || !reflect.DeepEqual(res.Notes, []string{hookSwitchOnNote}) {
 			t.Fatalf("RegisterHook = %+v, %v; want Added and the switching-on note", res, err)
 		}
@@ -240,7 +240,7 @@ func TestHookRegisterEnabledNotes(t *testing.T) {
 	t.Run("absent with no other hook: written, no note", func(t *testing.T) {
 		dir := t.TempDir()
 		writeDisk(t, dir, ZCodeConfig, `{"hooks":{"events":{}},"x":1}`)
-		res, err := RegisterHook(dir)
+		res, err := RegisterHook(dir, PlatformZCode)
 		if err != nil || !res.Added || res.Notes != nil {
 			t.Errorf("RegisterHook = %+v, %v; want Added and no notes", res, err)
 		}
@@ -252,7 +252,7 @@ func TestHookRegisterEnabledNotes(t *testing.T) {
 	t.Run("absent with only ours already there: written, no note", func(t *testing.T) {
 		dir := t.TempDir()
 		writeDisk(t, dir, ZCodeConfig, `{"hooks":{"events":{"SessionStart":[{"hooks":[{"type":"command","command":"bonsai hook session-start","timeout":10}]}]}}}`)
-		res, err := RegisterHook(dir)
+		res, err := RegisterHook(dir, PlatformZCode)
 		if err != nil || res.Added || res.Notes != nil {
 			t.Errorf("RegisterHook = %+v, %v; want nothing added and no notes", res, err)
 		}
@@ -265,7 +265,7 @@ func TestHookRegisterEnabledNotes(t *testing.T) {
 	t.Run("already true: no note", func(t *testing.T) {
 		dir := t.TempDir()
 		writeDisk(t, dir, ZCodeConfig, `{"hooks":{"enabled":true,"events":{"SessionStart":[{"hooks":[{"type":"command","command":"echo mine"}]}]}}}`)
-		if res, err := RegisterHook(dir); err != nil || res.Notes != nil {
+		if res, err := RegisterHook(dir, PlatformZCode); err != nil || res.Notes != nil {
 			t.Errorf("RegisterHook = %+v, %v; want no notes", res, err)
 		}
 	})
@@ -278,10 +278,10 @@ func TestHookRegisterDisabledEntryIsOurs(t *testing.T) {
 	dir := t.TempDir()
 	const entry = `{"type":"command","command":"bonsai hook session-start","timeout":10,"enabled":false}`
 	writeDisk(t, dir, ZCodeConfig, `{"hooks":{"enabled":true,"events":{"SessionStart":[{"hooks":[`+entry+`]}]}}}`)
-	if ok, err := HookRegistered(dir); err != nil || !ok {
+	if ok, err := HookRegistered(dir, PlatformZCode); err != nil || !ok {
 		t.Fatalf("HookRegistered = %v, %v; want true", ok, err)
 	}
-	res, err := RegisterHook(dir)
+	res, err := RegisterHook(dir, PlatformZCode)
 	if err != nil || res.Added || res.Notes != nil {
 		t.Errorf("RegisterHook = %+v, %v; want nothing added and no notes", res, err)
 	}
@@ -289,7 +289,7 @@ func TestHookRegisterDisabledEntryIsOurs(t *testing.T) {
 	// hooks.enabled absent: the pass rewrites the file, and the switch must
 	// come through it.
 	writeDisk(t, dir, ZCodeConfig, `{"hooks":{"events":{"SessionStart":[{"hooks":[`+entry+`]}]}},"x":1}`)
-	res, err = RegisterHook(dir)
+	res, err = RegisterHook(dir, PlatformZCode)
 	if err != nil || res.Added || res.Notes != nil {
 		t.Fatalf("RegisterHook = %+v, %v; want nothing added and no notes", res, err)
 	}
@@ -309,10 +309,10 @@ func TestHookProcessEntryIsOurs(t *testing.T) {
 		if err := os.Chmod(hookConfigPath(dir), 0o444); err != nil {
 			t.Fatal(err)
 		}
-		if ok, err := HookRegistered(dir); err != nil || !ok {
+		if ok, err := HookRegistered(dir, PlatformZCode); err != nil || !ok {
 			t.Fatalf("HookRegistered = %v, %v; want true", ok, err)
 		}
-		if res, err := RegisterHook(dir); err != nil || res.Added {
+		if res, err := RegisterHook(dir, PlatformZCode); err != nil || res.Added {
 			t.Errorf("RegisterHook = %+v, %v; want nothing added", res, err)
 		}
 	})
@@ -330,10 +330,10 @@ func TestHookProcessEntryIsOurs(t *testing.T) {
 		t.Run(other, func(t *testing.T) {
 			dir := t.TempDir()
 			writeDisk(t, dir, ZCodeConfig, `{"hooks":{"enabled":true,"events":{"SessionStart":[{"hooks":[`+other+`]}]}}}`)
-			if ok, err := HookRegistered(dir); err != nil || ok {
+			if ok, err := HookRegistered(dir, PlatformZCode); err != nil || ok {
 				t.Fatalf("HookRegistered = %v, %v; want false", ok, err)
 			}
-			res, err := RegisterHook(dir)
+			res, err := RegisterHook(dir, PlatformZCode)
 			if err != nil || !res.Added {
 				t.Fatalf("RegisterHook = %+v, %v; want Added", res, err)
 			}
@@ -349,7 +349,7 @@ func TestHookUnregister(t *testing.T) {
 	const before = `{"hooks":{"enabled":false,"events":{"SessionStart":[{"matcher":"a","hooks":[{"type":"command","command":"echo mine"}]},{"matcher":"b","hooks":[{"type":"command","command":"bonsai hook session-start","timeout":10}]},{"matcher":"c","hooks":[{"type":"command","command":"bonsai hook session-start","timeout":10},{"type":"command","command":"echo yours"}]}],"Stop":[{"hooks":[{"type":"command","command":"echo stop"}]}]}},"mcp":{"servers":{"x":1.0}}}`
 	writeDisk(t, dir, ZCodeConfig, before)
 
-	removed, err := UnregisterHook(dir)
+	removed, err := UnregisterHook(dir, PlatformZCode)
 	if err != nil || !removed {
 		t.Fatalf("UnregisterHook = %v, %v; want removed", removed, err)
 	}
@@ -373,7 +373,7 @@ func TestHookUnregister(t *testing.T) {
 	if !strings.Contains(after, `"x": 1.0`) {
 		t.Errorf("the number lost its spelling:\n%s", after)
 	}
-	if ok, err := HookRegistered(dir); err != nil || ok {
+	if ok, err := HookRegistered(dir, PlatformZCode); err != nil || ok {
 		t.Errorf("HookRegistered = %v, %v; want false", ok, err)
 	}
 
@@ -381,7 +381,7 @@ func TestHookUnregister(t *testing.T) {
 	if err := os.Chmod(hookConfigPath(dir), 0o444); err != nil {
 		t.Fatal(err)
 	}
-	if removed, err := UnregisterHook(dir); err != nil || removed {
+	if removed, err := UnregisterHook(dir, PlatformZCode); err != nil || removed {
 		t.Errorf("second UnregisterHook = %v, %v; want nothing removed", removed, err)
 	}
 	if got := readDisk(t, dir, ZCodeConfig); got != after {
@@ -394,10 +394,10 @@ func TestHookUnregister(t *testing.T) {
 // only what is ours is touched.
 func TestHookUnregisterOwnFile(t *testing.T) {
 	dir := t.TempDir()
-	if _, err := RegisterHook(dir); err != nil {
+	if _, err := RegisterHook(dir, PlatformZCode); err != nil {
 		t.Fatalf("RegisterHook: %v", err)
 	}
-	removed, err := UnregisterHook(dir)
+	removed, err := UnregisterHook(dir, PlatformZCode)
 	if err != nil || !removed {
 		t.Fatalf("UnregisterHook = %v, %v; want removed", removed, err)
 	}
@@ -411,7 +411,7 @@ func TestHookUnregisterOwnFile(t *testing.T) {
 
 	t.Run("missing file", func(t *testing.T) {
 		dir := t.TempDir()
-		if removed, err := UnregisterHook(dir); err != nil || removed {
+		if removed, err := UnregisterHook(dir, PlatformZCode); err != nil || removed {
 			t.Errorf("UnregisterHook = %v, %v; want nothing removed", removed, err)
 		}
 		if _, err := os.Stat(hookConfigPath(dir)); !os.IsNotExist(err) {
@@ -446,13 +446,13 @@ func TestHookConfigInvalid(t *testing.T) {
 			writeDisk(t, dir, ZCodeConfig, tt.content)
 			before := readDisk(t, dir, ZCodeConfig)
 
-			if _, err := RegisterHook(dir); err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+			if _, err := RegisterHook(dir, PlatformZCode); err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 				t.Errorf("RegisterHook = %v, want an error containing %q", err, tt.wantErr)
 			}
-			if _, err := HookRegistered(dir); err == nil || !strings.Contains(err.Error(), ZCodeConfig) {
+			if _, err := HookRegistered(dir, PlatformZCode); err == nil || !strings.Contains(err.Error(), ZCodeConfig) {
 				t.Errorf("HookRegistered = %v, want an error naming the file", err)
 			}
-			if _, err := UnregisterHook(dir); err == nil || !strings.Contains(err.Error(), ZCodeConfig) {
+			if _, err := UnregisterHook(dir, PlatformZCode); err == nil || !strings.Contains(err.Error(), ZCodeConfig) {
 				t.Errorf("UnregisterHook = %v, want an error naming the file", err)
 			}
 			if after := readDisk(t, dir, ZCodeConfig); after != before {
@@ -525,10 +525,31 @@ func TestInitRegistersHook(t *testing.T) {
 		}
 	})
 
-	t.Run("without zcode the config is neither read nor written", func(t *testing.T) {
+	t.Run("claude selected: settings.json registered, zcode untouched", func(t *testing.T) {
+		dir := t.TempDir()
+		res, err := Init(dir, "vtest", []Platform{PlatformClaude})
+		if err != nil {
+			t.Fatalf("Init: %v", err)
+		}
+		if got := readDisk(t, dir, ClaudeConfig); got != wantClaudeFile {
+			t.Errorf(".claude/settings.json =\n%s\nwant\n%s", got, wantClaudeFile)
+		}
+		if _, err := os.Stat(hookConfigPath(dir)); !os.IsNotExist(err) {
+			t.Errorf("init with claude created .zcode/config.json, stat err = %v", err)
+		}
+		if m := loadManifest(t, dir); !reflect.DeepEqual(m.Hooks, []string{"claude"}) {
+			t.Errorf("manifest hooks = %v, want [claude]", m.Hooks)
+		}
+		if !reflect.DeepEqual(res.HooksAdded, []Platform{PlatformClaude}) || res.HookNotes != nil {
+			t.Errorf("HooksAdded = %v, HookNotes = %v; want [claude] and none", res.HooksAdded, res.HookNotes)
+		}
+	})
+
+	t.Run("without a hook platform the configs are neither read nor written", func(t *testing.T) {
 		dir := t.TempDir()
 		writeDisk(t, dir, ZCodeConfig, "not json")
-		res, err := Init(dir, "vtest", []Platform{PlatformClaude})
+		writeDisk(t, dir, ClaudeConfig, "not json")
+		res, err := Init(dir, "vtest", []Platform{PlatformCodex})
 		if err != nil {
 			t.Fatalf("Init: %v", err)
 		}
@@ -538,8 +559,54 @@ func TestInitRegistersHook(t *testing.T) {
 		if got := readDisk(t, dir, ZCodeConfig); got != "not json" {
 			t.Errorf(".zcode/config.json = %q, want it untouched", got)
 		}
+		if got := readDisk(t, dir, ClaudeConfig); got != "not json" {
+			t.Errorf(".claude/settings.json = %q, want it untouched", got)
+		}
 		if data, err := os.ReadFile(filepath.Join(dir, ".bonsai", "assets.json")); err != nil || strings.Contains(string(data), `"hooks"`) {
-			t.Errorf("manifest records hooks without zcode: %s (%v)", data, err)
+			t.Errorf("manifest records hooks without a hook platform: %s (%v)", data, err)
+		}
+	})
+
+	t.Run("claude and zcode together, notes in platform order", func(t *testing.T) {
+		dir := t.TempDir()
+		writeDisk(t, dir, ClaudeConfig, `{"disableAllHooks":true,"theme":"dark","hooks":{"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"echo mine"}]}]}}`)
+		writeDisk(t, dir, ZCodeConfig, `{"hooks":{"enabled":false,"events":{"SessionStart":[{"hooks":[{"type":"command","command":"echo mine"}]}]}}}`)
+		res, err := Init(dir, "vtest", []Platform{PlatformClaude, PlatformZCode})
+		if err != nil {
+			t.Fatalf("Init: %v", err)
+		}
+		if m := loadManifest(t, dir); !reflect.DeepEqual(m.Hooks, []string{"claude", "zcode"}) {
+			t.Errorf("manifest hooks = %v, want [claude zcode]", m.Hooks)
+		}
+		if !reflect.DeepEqual(res.HooksAdded, []Platform{PlatformClaude, PlatformZCode}) {
+			t.Errorf("HooksAdded = %v, want [claude zcode]", res.HooksAdded)
+		}
+		if !reflect.DeepEqual(res.HookNotes, []string{hookClaudeOffNote, hookOffNote}) {
+			t.Errorf("HookNotes = %v, want claude's note before zcode's", res.HookNotes)
+		}
+		claudeRoot := decodeHookConfig(t, readDisk(t, dir, ClaudeConfig))
+		if claudeRoot["theme"] != "dark" || claudeRoot["disableAllHooks"] != true || len(sessionStartOfClaude(claudeRoot)) != 2 {
+			t.Errorf(".claude/settings.json =\n%s\nwant theme, disableAllHooks true, and both groups", readDisk(t, dir, ClaudeConfig))
+		}
+		zcodeRoot := decodeHookConfig(t, readDisk(t, dir, ZCodeConfig))
+		if object(zcodeRoot, "hooks")["enabled"] != false || len(sessionStartOf(zcodeRoot)) != 2 {
+			t.Errorf(".zcode/config.json =\n%s\nwant enabled false and both groups", readDisk(t, dir, ZCodeConfig))
+		}
+	})
+
+	t.Run("codex creates no hook config", func(t *testing.T) {
+		dir := t.TempDir()
+		res, err := Init(dir, "vtest", []Platform{PlatformCodex})
+		if err != nil {
+			t.Fatalf("Init: %v", err)
+		}
+		for _, rel := range []string{ClaudeConfig, ZCodeConfig} {
+			if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(rel))); !os.IsNotExist(err) {
+				t.Errorf("%s should not exist, stat err = %v", rel, err)
+			}
+		}
+		if res.HooksAdded != nil || res.HookNotes != nil {
+			t.Errorf("HooksAdded = %v, HookNotes = %v; want none", res.HooksAdded, res.HookNotes)
 		}
 	})
 }
@@ -709,8 +776,12 @@ func TestUpdateHookDeselectZCode(t *testing.T) {
 		if object(root, "hooks")["enabled"] != false || !reflect.DeepEqual(root["mcp"], decodeHookConfig(t, `{"x":1}`)) {
 			t.Errorf(".zcode/config.json =\n%s\nwant enabled false and mcp kept", readDisk(t, dir, ZCodeConfig))
 		}
-		if data, err := os.ReadFile(filepath.Join(dir, ".bonsai", "assets.json")); err != nil || strings.Contains(string(data), `"hooks"`) {
-			t.Errorf("manifest still records hooks: %s (%v)", data, err)
+		if m := loadManifest(t, dir); !reflect.DeepEqual(m.Hooks, []string{"claude"}) {
+			t.Errorf("manifest hooks = %v, want [claude]", m.Hooks)
+		}
+		claudeRoot := decodeHookConfig(t, readDisk(t, dir, ClaudeConfig))
+		if len(sessionStartOfClaude(claudeRoot)) != 1 {
+			t.Errorf(".claude/settings.json =\n%s\nwant the claude group kept", readDisk(t, dir, ClaudeConfig))
 		}
 	})
 
@@ -732,8 +803,8 @@ func TestUpdateHookDeselectZCode(t *testing.T) {
 		if got := readDisk(t, dir, ZCodeConfig); got != "not json" {
 			t.Errorf(".zcode/config.json = %q, want it untouched", got)
 		}
-		if data, err := os.ReadFile(filepath.Join(dir, ".bonsai", "assets.json")); err != nil || strings.Contains(string(data), `"hooks"`) {
-			t.Errorf("manifest records hooks: %s (%v)", data, err)
+		if m := loadManifest(t, dir); !reflect.DeepEqual(m.Hooks, []string{"claude"}) {
+			t.Errorf("manifest hooks = %v, want [claude] adopted", m.Hooks)
 		}
 	})
 }
@@ -768,6 +839,620 @@ func TestUpdateHookInvalidConfigWritesNothing(t *testing.T) {
 			}
 			if after := snapshotTree(t, dir); !reflect.DeepEqual(before, after) {
 				t.Errorf("a refused update changed the tree:\nbefore %v\nafter  %v", before, after)
+			}
+			if m := loadManifest(t, dir); m.Version != "v1" {
+				t.Errorf("manifest version = %q, want v1", m.Version)
+			}
+		})
+	}
+}
+
+// --- Claude Code ---
+
+// wantClaudeFile is .claude/settings.json as registration writes it over a
+// file that is missing or blank: keys sorted, two-space indented, the group
+// carrying the matcher that leaves /clear out.
+const wantClaudeFile = `{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "command": "bonsai hook session-start",
+            "timeout": 10,
+            "type": "command"
+          }
+        ],
+        "matcher": "startup|resume|compact"
+      }
+    ]
+  }
+}
+`
+
+// sessionStartOfClaude returns the decoded SessionStart groups of a Claude
+// Code settings file.
+func sessionStartOfClaude(root map[string]any) []any {
+	groups, _ := object(root, "hooks")["SessionStart"].([]any)
+	return groups
+}
+
+func claudeConfigPath(dir string) string {
+	return filepath.Join(dir, filepath.FromSlash(ClaudeConfig))
+}
+
+func TestHookClaudeRegisterCreatesFile(t *testing.T) {
+	dir := t.TempDir()
+	res, err := RegisterHook(dir, PlatformClaude)
+	if err != nil {
+		t.Fatalf("RegisterHook: %v", err)
+	}
+	if !res.Added || res.Notes != nil {
+		t.Errorf("first pass = %+v, want Added and no notes", res)
+	}
+	if got := readDisk(t, dir, ClaudeConfig); got != wantClaudeFile {
+		t.Errorf(".claude/settings.json =\n%s\nwant\n%s", got, wantClaudeFile)
+	}
+	if _, err := os.Stat(hookConfigPath(dir)); !os.IsNotExist(err) {
+		t.Errorf("RegisterHook for claude created .zcode/config.json, stat err = %v", err)
+	}
+	if ok, err := HookRegistered(dir, PlatformClaude); err != nil || !ok {
+		t.Errorf("HookRegistered = %v, %v; want true", ok, err)
+	}
+
+	// A second pass finds the entry and writes nothing — the file is read-only
+	// to prove it.
+	if err := os.Chmod(claudeConfigPath(dir), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	res, err = RegisterHook(dir, PlatformClaude)
+	if err != nil {
+		t.Fatalf("second RegisterHook: %v", err)
+	}
+	if res.Added || res.Notes != nil {
+		t.Errorf("second pass = %+v, want nothing added and no notes", res)
+	}
+	if got := readDisk(t, dir, ClaudeConfig); got != wantClaudeFile {
+		t.Errorf("second pass changed .claude/settings.json:\n%s", got)
+	}
+}
+
+func TestHookClaudeRegisterBlankFile(t *testing.T) {
+	for _, blank := range []struct{ name, content string }{
+		{"empty", ""},
+		{"whitespace", " \n\t\r\n"},
+	} {
+		t.Run(blank.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeDisk(t, dir, ClaudeConfig, blank.content)
+			res, err := RegisterHook(dir, PlatformClaude)
+			if err != nil || !res.Added || res.Notes != nil {
+				t.Fatalf("RegisterHook = %+v, %v; want Added and no notes", res, err)
+			}
+			if got := readDisk(t, dir, ClaudeConfig); got != wantClaudeFile {
+				t.Errorf(".claude/settings.json =\n%s\nwant\n%s", got, wantClaudeFile)
+			}
+		})
+	}
+}
+
+// TestHookClaudeRegisterPreservesOtherKeys covers the rest of the file: every
+// other top-level key, other events, existing SessionStart groups, and the
+// written form of numbers and strings come through as found; the new group is
+// appended at the end.
+func TestHookClaudeRegisterPreservesOtherKeys(t *testing.T) {
+	dir := t.TempDir()
+	const before = `{"model":"gpt&<p>","limits":{"a":1.0,"b":1e3,"c":123456789012345678901234567890,"d":-0.5,"e":9007199254740993},"ui":{"title":"<y & z>"},"z":1,"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"echo pre"}]}],"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"echo mine"}]},{"hooks":[{"type":"command","command":"echo yours"},{"type":"prompt","prompt":"hi"}]}]}}`
+	writeDisk(t, dir, ClaudeConfig, before)
+
+	res, err := RegisterHook(dir, PlatformClaude)
+	if err != nil {
+		t.Fatalf("RegisterHook: %v", err)
+	}
+	if !res.Added || res.Notes != nil {
+		t.Errorf("RegisterHook = %+v, want Added and no notes", res)
+	}
+
+	after := readDisk(t, dir, ClaudeConfig)
+	got, want := decodeHookConfig(t, after), decodeHookConfig(t, before)
+	for key, v := range want {
+		if key != "hooks" && !reflect.DeepEqual(got[key], v) {
+			t.Errorf("%s = %v, want %v", key, got[key], v)
+		}
+	}
+	if !reflect.DeepEqual(object(got, "hooks")["PreToolUse"], object(want, "hooks")["PreToolUse"]) {
+		t.Errorf("the PreToolUse event changed:\n%s", after)
+	}
+	groups, groupsWant := sessionStartOfClaude(got), sessionStartOfClaude(want)
+	if len(groups) != len(groupsWant)+1 {
+		t.Fatalf("%d SessionStart groups, want %d", len(groups), len(groupsWant)+1)
+	}
+	for i := range groupsWant {
+		if !reflect.DeepEqual(groups[i], groupsWant[i]) {
+			t.Errorf("group %d = %v, want %v", i, groups[i], groupsWant[i])
+		}
+	}
+	if added := groups[len(groupsWant)]; !reflect.DeepEqual(added, decodeHookConfig(t, `{"matcher":"startup|resume|compact","hooks":[{"type":"command","command":"bonsai hook session-start","timeout":10}]}`)) {
+		t.Errorf("the appended group = %v", added)
+	}
+	for _, literal := range []string{
+		`"a": 1.0`, `"b": 1e3`, `"c": 123456789012345678901234567890`, `"e": 9007199254740993`,
+		`"model": "gpt&<p>"`, `"title": "<y & z>"`, `"command": "echo mine"`, `"command": "echo pre"`,
+	} {
+		if !strings.Contains(after, literal) {
+			t.Errorf(".claude/settings.json lost %q:\n%s", literal, after)
+		}
+	}
+	for _, escaped := range []string{`\u003c`, `\u003e`, `\u0026`, `1e+03`} {
+		if strings.Contains(after, escaped) {
+			t.Errorf(".claude/settings.json holds %q, want the original spelling:\n%s", escaped, after)
+		}
+	}
+}
+
+// TestHookClaudeExistingEntryUntouched covers the entry already there — even
+// with extra fields or a different matcher: recognized by its command, left
+// exactly as found, and the file is not rewritten.
+func TestHookClaudeExistingEntryUntouched(t *testing.T) {
+	for _, tt := range []struct{ name, before string }{
+		{
+			"extra fields and different matcher",
+			`{"hooks":{"SessionStart":[{"matcher":"startup","hooks":[{"timeout":10,"command":"bonsai hook session-start","type":"command","statusMessage":"bonsai"}]}]},"x":1}`,
+		},
+		{
+			"beside another entry in its group",
+			`{"hooks":{"SessionStart":[{"matcher":"startup|resume|compact","hooks":[{"type":"command","command":"echo mine"},{"type":"command","command":"bonsai hook session-start","timeout":10}]}]}}`,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeDisk(t, dir, ClaudeConfig, tt.before)
+			if err := os.Chmod(claudeConfigPath(dir), 0o444); err != nil {
+				t.Fatal(err)
+			}
+			if ok, err := HookRegistered(dir, PlatformClaude); err != nil || !ok {
+				t.Fatalf("HookRegistered = %v, %v; want true", ok, err)
+			}
+			res, err := RegisterHook(dir, PlatformClaude)
+			if err != nil {
+				t.Fatalf("RegisterHook: %v", err)
+			}
+			if res.Added || res.Notes != nil {
+				t.Errorf("RegisterHook = %+v, want nothing added and no notes", res)
+			}
+			if got := readDisk(t, dir, ClaudeConfig); got != tt.before {
+				t.Errorf("a file needing no change was rewritten:\n%s", got)
+			}
+		})
+	}
+}
+
+// TestHookClaudeProcessEntryNotOurs: Claude Code does not run process entries,
+// so the ZCode hand-written form is someone else's and the command entry is
+// added beside it.
+func TestHookClaudeProcessEntryNotOurs(t *testing.T) {
+	dir := t.TempDir()
+	const process = `{"type":"process","command":"bonsai","args":["hook","session-start"]}`
+	writeDisk(t, dir, ClaudeConfig, `{"hooks":{"SessionStart":[{"hooks":[`+process+`]}]}}`)
+	if ok, err := HookRegistered(dir, PlatformClaude); err != nil || ok {
+		t.Fatalf("HookRegistered = %v, %v; want false", ok, err)
+	}
+	res, err := RegisterHook(dir, PlatformClaude)
+	if err != nil || !res.Added {
+		t.Fatalf("RegisterHook = %+v, %v; want Added", res, err)
+	}
+	groups := sessionStartOfClaude(decodeHookConfig(t, readDisk(t, dir, ClaudeConfig)))
+	if len(groups) != 2 {
+		t.Errorf("%d SessionStart groups, want the process group and ours", len(groups))
+	}
+	if ok, err := HookRegistered(dir, PlatformClaude); err != nil || !ok {
+		t.Errorf("HookRegistered after register = %v, %v; want true", ok, err)
+	}
+}
+
+func TestHookClaudeDisableAllHooksNote(t *testing.T) {
+	t.Run("true stays true, with the note", func(t *testing.T) {
+		dir := t.TempDir()
+		writeDisk(t, dir, ClaudeConfig, `{"disableAllHooks":true,"hooks":{"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"echo mine"}]}]}}`)
+		res, err := RegisterHook(dir, PlatformClaude)
+		if err != nil || !res.Added || !reflect.DeepEqual(res.Notes, []string{hookClaudeOffNote}) {
+			t.Fatalf("RegisterHook = %+v, %v; want Added and the off note", res, err)
+		}
+		after := readDisk(t, dir, ClaudeConfig)
+		if !strings.Contains(after, `"disableAllHooks": true`) {
+			t.Errorf("disableAllHooks was not kept true:\n%s", after)
+		}
+
+		// The entry is there now, but the pass reports the switch being off
+		// every time, like ZCode's hooks.enabled note.
+		res, err = RegisterHook(dir, PlatformClaude)
+		if err != nil || res.Added || !reflect.DeepEqual(res.Notes, []string{hookClaudeOffNote}) {
+			t.Errorf("second RegisterHook = %+v, %v; want nothing added and the off note", res, err)
+		}
+	})
+
+	t.Run("false or absent: no note and not written", func(t *testing.T) {
+		for _, before := range []string{
+			`{"disableAllHooks":false,"x":1}`,
+			`{"x":1}`,
+		} {
+			dir := t.TempDir()
+			writeDisk(t, dir, ClaudeConfig, before)
+			res, err := RegisterHook(dir, PlatformClaude)
+			if err != nil || !res.Added || res.Notes != nil {
+				t.Errorf("RegisterHook(%s) = %+v, %v; want Added and no notes", before, res, err)
+			}
+			after := readDisk(t, dir, ClaudeConfig)
+			if strings.Contains(before, "disableAllHooks") != strings.Contains(after, "disableAllHooks") {
+				t.Errorf("disableAllHooks presence changed:\n%s", after)
+			}
+			if !strings.Contains(before, "disableAllHooks") && strings.Contains(after, "disableAllHooks") {
+				t.Errorf("disableAllHooks was written:\n%s", after)
+			}
+		}
+	})
+
+	t.Run("other values untouched", func(t *testing.T) {
+		dir := t.TempDir()
+		const before = `{"disableAllHooks":"yes","x":[1.0,{"y":"<&>"}]}`
+		writeDisk(t, dir, ClaudeConfig, before)
+		res, err := RegisterHook(dir, PlatformClaude)
+		if err != nil || !res.Added || res.Notes != nil {
+			t.Fatalf("RegisterHook = %+v, %v; want Added and no notes", res, err)
+		}
+		after := readDisk(t, dir, ClaudeConfig)
+		got, want := decodeHookConfig(t, after), decodeHookConfig(t, before)
+		for key, v := range want {
+			if !reflect.DeepEqual(got[key], v) {
+				t.Errorf("%s = %v, want %v", key, got[key], v)
+			}
+		}
+		if !strings.Contains(after, `"x": [`) || !strings.Contains(after, "1.0") || !strings.Contains(after, `"<&>"`) {
+			t.Errorf("values were rewritten:\n%s", after)
+		}
+	})
+}
+
+func TestHookClaudeUnregister(t *testing.T) {
+	dir := t.TempDir()
+	const before = `{"disableAllHooks":true,"hooks":{"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"echo mine"}]},{"matcher":"other","hooks":[{"type":"command","command":"bonsai hook session-start","timeout":10}]},{"matcher":"startup|resume|compact","hooks":[{"type":"command","command":"bonsai hook session-start","timeout":10},{"type":"command","command":"echo yours"}]}],"PreToolUse":[{"hooks":[{"type":"command","command":"echo pre"}]}]},"mcp":{"servers":{"x":1.0}}}`
+	writeDisk(t, dir, ClaudeConfig, before)
+
+	removed, err := UnregisterHook(dir, PlatformClaude)
+	if err != nil || !removed {
+		t.Fatalf("UnregisterHook = %v, %v; want removed", removed, err)
+	}
+	after := readDisk(t, dir, ClaudeConfig)
+	got, want := decodeHookConfig(t, after), decodeHookConfig(t, before)
+	wantGroups := decodeJSON(t, `[{"matcher":"startup","hooks":[{"type":"command","command":"echo mine"}]},{"matcher":"startup|resume|compact","hooks":[{"type":"command","command":"echo yours"}]}]`)
+	if have := object(got, "hooks")["SessionStart"]; !reflect.DeepEqual(have, wantGroups) {
+		t.Errorf("SessionStart groups = %v, want %v", have, wantGroups)
+	}
+	if !reflect.DeepEqual(object(got, "hooks")["PreToolUse"], object(want, "hooks")["PreToolUse"]) {
+		t.Errorf("the PreToolUse event changed:\n%s", after)
+	}
+	if !reflect.DeepEqual(got["mcp"], want["mcp"]) {
+		t.Errorf("mcp = %v, want %v", got["mcp"], want["mcp"])
+	}
+	if object(got, "hooks")["disableAllHooks"] != nil || got["disableAllHooks"] != true {
+		t.Errorf("disableAllHooks = %v, want true kept at the root", got["disableAllHooks"])
+	}
+	if !strings.Contains(after, `"x": 1.0`) {
+		t.Errorf("the number lost its spelling:\n%s", after)
+	}
+	if ok, err := HookRegistered(dir, PlatformClaude); err != nil || ok {
+		t.Errorf("HookRegistered = %v, %v; want false", ok, err)
+	}
+
+	// Nothing of ours is left: a second pass removes nothing and writes nothing.
+	if err := os.Chmod(claudeConfigPath(dir), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if removed, err := UnregisterHook(dir, PlatformClaude); err != nil || removed {
+		t.Errorf("second UnregisterHook = %v, %v; want nothing removed", removed, err)
+	}
+	if got := readDisk(t, dir, ClaudeConfig); got != after {
+		t.Errorf("a file needing no change was rewritten:\n%s", got)
+	}
+}
+
+// TestHookClaudeUnregisterOwnFile covers taking the entry out of the file
+// registration itself created: the group goes with it, the array and the
+// hooks object stay.
+func TestHookClaudeUnregisterOwnFile(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := RegisterHook(dir, PlatformClaude); err != nil {
+		t.Fatalf("RegisterHook: %v", err)
+	}
+	removed, err := UnregisterHook(dir, PlatformClaude)
+	if err != nil || !removed {
+		t.Fatalf("UnregisterHook = %v, %v; want removed", removed, err)
+	}
+	root := decodeHookConfig(t, readDisk(t, dir, ClaudeConfig))
+	if groups := sessionStartOfClaude(root); len(groups) != 0 {
+		t.Errorf("SessionStart groups = %v, want none", groups)
+	}
+	if object(root, "hooks") == nil {
+		t.Errorf("the hooks object was removed:\n%s", readDisk(t, dir, ClaudeConfig))
+	}
+
+	t.Run("missing file", func(t *testing.T) {
+		dir := t.TempDir()
+		if removed, err := UnregisterHook(dir, PlatformClaude); err != nil || removed {
+			t.Errorf("UnregisterHook = %v, %v; want nothing removed", removed, err)
+		}
+		if _, err := os.Stat(claudeConfigPath(dir)); !os.IsNotExist(err) {
+			t.Errorf("UnregisterHook created .claude/settings.json, stat err = %v", err)
+		}
+	})
+}
+
+// TestHookClaudeConfigInvalid covers what is refused: the file is not one JSON
+// document of the shape the hook needs. Every entry point errors, naming the
+// file, and the file stays as it was.
+func TestHookClaudeConfigInvalid(t *testing.T) {
+	for _, tt := range []struct{ name, content, wantErr string }{
+		{"not json", "not json", "parsing .claude/settings.json"},
+		{"truncated", `{"hooks":{`, "parsing .claude/settings.json"},
+		{"two documents", `{} {}`, "parsing .claude/settings.json"},
+		{"trailing junk", "{}\njunk", "parsing .claude/settings.json"},
+		{"trailing closing brace", `{"hooks":{}}}`, "parsing .claude/settings.json"},
+		{"root is an array", `[{"hooks":{}}]`, "the top level must be a JSON object"},
+		{"root is a string", `"hooks"`, "the top level must be a JSON object"},
+		{"hooks is an array", `{"hooks":[]}`, "hooks must be an object"},
+		{"hooks is null", `{"hooks":null}`, "hooks must be an object"},
+		{"SessionStart is an object", `{"hooks":{"SessionStart":{}}}`, "hooks.SessionStart must be an array"},
+		{"SessionStart is null", `{"hooks":{"SessionStart":null}}`, "hooks.SessionStart must be an array"},
+		{"SessionStart is a string", `{"hooks":{"SessionStart":"x"}}`, "hooks.SessionStart must be an array"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeDisk(t, dir, ClaudeConfig, tt.content)
+			before := readDisk(t, dir, ClaudeConfig)
+
+			if _, err := RegisterHook(dir, PlatformClaude); err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("RegisterHook = %v, want an error containing %q", err, tt.wantErr)
+			}
+			if _, err := HookRegistered(dir, PlatformClaude); err == nil || !strings.Contains(err.Error(), ClaudeConfig) {
+				t.Errorf("HookRegistered = %v, want an error naming the file", err)
+			}
+			if _, err := UnregisterHook(dir, PlatformClaude); err == nil || !strings.Contains(err.Error(), ClaudeConfig) {
+				t.Errorf("UnregisterHook = %v, want an error naming the file", err)
+			}
+			if after := readDisk(t, dir, ClaudeConfig); after != before {
+				t.Errorf("an invalid .claude/settings.json was rewritten:\n%s", after)
+			}
+		})
+	}
+}
+
+// TestInitInvalidClaudeConfigWritesNothing covers the read-before-write order
+// for Claude Code: a bad .claude/settings.json stops init before any asset,
+// link, or manifest is written — even when zcode would also register.
+func TestInitInvalidClaudeConfigWritesNothing(t *testing.T) {
+	t.Run("claude alone", func(t *testing.T) {
+		dir := t.TempDir()
+		writeDisk(t, dir, ClaudeConfig, "not json")
+		_, err := Init(dir, "vtest", []Platform{PlatformClaude})
+		if err == nil || !strings.Contains(err.Error(), ClaudeConfig) {
+			t.Fatalf("Init = %v, want an error naming .claude/settings.json", err)
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) != 1 || entries[0].Name() != ".claude" {
+			names := make([]string, len(entries))
+			for i, e := range entries {
+				names[i] = e.Name()
+			}
+			t.Errorf("a refused init left %v behind, want only .claude", names)
+		}
+		if sub, err := os.ReadDir(filepath.Join(dir, ".claude")); err != nil || len(sub) != 1 || sub[0].Name() != "settings.json" {
+			t.Errorf(".claude holds more than the settings: %v (%v)", sub, err)
+		}
+	})
+
+	t.Run("claude and zcode", func(t *testing.T) {
+		dir := t.TempDir()
+		const zcodeBefore = `{"hooks":{"enabled":true,"events":{"SessionStart":[{"hooks":[{"type":"command","command":"echo mine"}]}]}}}`
+		writeDisk(t, dir, ClaudeConfig, `{"hooks":[]}`)
+		writeDisk(t, dir, ZCodeConfig, zcodeBefore)
+		before := snapshotTree(t, dir)
+		_, err := Init(dir, "vtest", []Platform{PlatformClaude, PlatformZCode})
+		if err == nil || !strings.Contains(err.Error(), ClaudeConfig) {
+			t.Fatalf("Init = %v, want an error naming .claude/settings.json", err)
+		}
+		if after := snapshotTree(t, dir); !reflect.DeepEqual(before, after) {
+			t.Errorf("a refused init changed the tree:\nbefore %v\nafter  %v", before, after)
+		}
+		if got := readDisk(t, dir, ZCodeConfig); got != zcodeBefore {
+			t.Errorf(".zcode/config.json = %q, want it untouched", got)
+		}
+	})
+}
+
+// installedClaude is a project init'ed for claude with the asset set Update
+// needs.
+func installedClaude(t *testing.T) (dir string, files []File) {
+	t.Helper()
+	dir = t.TempDir()
+	if _, err := Init(dir, "v1", []Platform{PlatformClaude}); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	files, err := Manifest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir, files
+}
+
+// TestUpdateHookClaudeLifecycle covers Claude Code's side of update: a clean
+// pass, an old manifest adopting or upgrading, the removed-entry conflict and
+// --force, and dropping claude taking the entry back out.
+func TestUpdateHookClaudeLifecycle(t *testing.T) {
+	t.Run("clean pass is idempotent", func(t *testing.T) {
+		dir, files := installedClaude(t)
+		before := readDisk(t, dir, ClaudeConfig)
+		res, err := runUpdate(t, dir, files, false)
+		if err != nil {
+			t.Fatalf("Update: %v", err)
+		}
+		if res.HooksAdded != nil || res.HookNotes != nil || res.Conflicts != nil {
+			t.Errorf("Update = %+v, want no hook change, note, or conflict", res)
+		}
+		if got := readDisk(t, dir, ClaudeConfig); got != before {
+			t.Errorf(".claude/settings.json changed:\n%s", got)
+		}
+		if m := loadManifest(t, dir); !reflect.DeepEqual(m.Hooks, []string{"claude"}) {
+			t.Errorf("manifest hooks = %v, want [claude]", m.Hooks)
+		}
+	})
+
+	t.Run("adopted from an old manifest", func(t *testing.T) {
+		dir, files := installedClaude(t)
+		writePlatformBaseline(t, dir, sha256Hex([]byte(HarnessBlock())), []string{"claude"}, files)
+		before := readDisk(t, dir, ClaudeConfig)
+		res, err := runUpdate(t, dir, files, false)
+		if err != nil {
+			t.Fatalf("Update: %v", err)
+		}
+		if res.HooksAdded != nil || res.HookNotes != nil || res.Conflicts != nil {
+			t.Errorf("Update = %+v, want no hook change, note, or conflict", res)
+		}
+		if got := readDisk(t, dir, ClaudeConfig); got != before {
+			t.Errorf(".claude/settings.json changed:\n%s", got)
+		}
+		if m := loadManifest(t, dir); !reflect.DeepEqual(m.Hooks, []string{"claude"}) {
+			t.Errorf("manifest hooks = %v, want [claude] adopted", m.Hooks)
+		}
+	})
+
+	t.Run("upgrade adds the entry", func(t *testing.T) {
+		dir, files := installedClaude(t)
+		writePlatformBaseline(t, dir, sha256Hex([]byte(HarnessBlock())), []string{"claude"}, files)
+		const before = `{"theme":"dark","hooks":{"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"echo mine"}]}]}}`
+		writeDisk(t, dir, ClaudeConfig, before)
+		res, err := runUpdate(t, dir, files, false)
+		if err != nil {
+			t.Fatalf("Update: %v", err)
+		}
+		if res.Conflicts != nil || !reflect.DeepEqual(res.HooksAdded, []Platform{PlatformClaude}) || res.HookNotes != nil {
+			t.Errorf("Update = %+v, want the hook added and no conflict", res)
+		}
+		after := readDisk(t, dir, ClaudeConfig)
+		got := decodeHookConfig(t, after)
+		if got["theme"] != "dark" || len(sessionStartOfClaude(got)) != 2 || !strings.Contains(after, `"matcher": "startup|resume|compact"`) {
+			t.Errorf(".claude/settings.json =\n%s\nwant the user's group, theme, and ours appended", after)
+		}
+		if m := loadManifest(t, dir); !reflect.DeepEqual(m.Hooks, []string{"claude"}) {
+			t.Errorf("manifest hooks = %v, want [claude]", m.Hooks)
+		}
+	})
+
+	t.Run("removed by hand: conflict, then force", func(t *testing.T) {
+		dir, files := installedClaude(t)
+		const removed = `{"hooks":{"SessionStart":[]}}`
+		writeDisk(t, dir, ClaudeConfig, removed)
+		for _, attempt := range []string{"first", "rerun"} {
+			res, err := runUpdate(t, dir, files, false)
+			if err != nil {
+				t.Fatalf("%s Update: %v", attempt, err)
+			}
+			if !reflect.DeepEqual(res.Conflicts, []string{ClaudeConfig}) || res.HooksAdded != nil {
+				t.Errorf("%s Update = %+v, want the conflict and nothing added", attempt, res)
+			}
+			if got := readDisk(t, dir, ClaudeConfig); got != removed {
+				t.Errorf("%s: the deleted entry was put back without --force:\n%s", attempt, got)
+			}
+			if m := loadManifest(t, dir); !reflect.DeepEqual(m.Hooks, []string{"claude"}) {
+				t.Errorf("%s: manifest hooks = %v, want [claude] kept", attempt, m.Hooks)
+			}
+		}
+		res, err := runUpdate(t, dir, files, true)
+		if err != nil {
+			t.Fatalf("Update --force: %v", err)
+		}
+		if res.Conflicts != nil || !reflect.DeepEqual(res.HooksAdded, []Platform{PlatformClaude}) {
+			t.Errorf("forced Update = %+v, want no conflict and the hook added", res)
+		}
+		if got := readDisk(t, dir, ClaudeConfig); got != wantClaudeFile {
+			t.Errorf(".claude/settings.json after --force =\n%s\nwant\n%s", got, wantClaudeFile)
+		}
+		if m := loadManifest(t, dir); !reflect.DeepEqual(m.Hooks, []string{"claude"}) {
+			t.Errorf("manifest hooks = %v, want [claude]", m.Hooks)
+		}
+	})
+
+	t.Run("deselected: the entry goes", func(t *testing.T) {
+		dir, files := installedClaude(t)
+		const before = `{"theme":"dark","disableAllHooks":true,"hooks":{"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"echo mine"}]},{"matcher":"startup|resume|compact","hooks":[{"type":"command","command":"bonsai hook session-start","timeout":10}]}],"PreToolUse":[{"hooks":[{"type":"command","command":"echo pre"}]}]}}`
+		writeDisk(t, dir, ClaudeConfig, before)
+		res, err := runUpdate(t, dir, files, false, PlatformCodex)
+		if err != nil {
+			t.Fatalf("Update: %v", err)
+		}
+		if res.Conflicts != nil || res.HooksAdded != nil || res.HookNotes != nil {
+			t.Errorf("Update = %+v, want no hook change, note, or conflict", res)
+		}
+		after := readDisk(t, dir, ClaudeConfig)
+		root := decodeHookConfig(t, after)
+		if root["theme"] != "dark" || root["disableAllHooks"] != true {
+			t.Errorf(".claude/settings.json =\n%s\nwant theme and disableAllHooks kept", after)
+		}
+		wantGroups := decodeJSON(t, `[{"matcher":"startup","hooks":[{"type":"command","command":"echo mine"}]}]`)
+		if !reflect.DeepEqual(sessionStartOfClaude(root), wantGroups) {
+			t.Errorf("SessionStart groups = %v, want %v", sessionStartOfClaude(root), wantGroups)
+		}
+		if !reflect.DeepEqual(object(root, "hooks")["PreToolUse"], decodeJSON(t, `[{"hooks":[{"type":"command","command":"echo pre"}]}]`)) {
+			t.Errorf("PreToolUse changed:\n%s", after)
+		}
+		if data, err := os.ReadFile(filepath.Join(dir, ".bonsai", "assets.json")); err != nil || strings.Contains(string(data), `"hooks"`) {
+			t.Errorf("manifest still records hooks: %s (%v)", data, err)
+		}
+	})
+}
+
+// TestUpdateHookClaudeInvalidWritesNothing covers the order on update for
+// Claude Code: a bad .claude/settings.json errors before the first write, so
+// neither the claude nor the zcode config changes — whether claude is still
+// selected or only recorded.
+func TestUpdateHookClaudeInvalidWritesNothing(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		platforms []Platform
+	}{
+		{"claude selected", nil},
+		{"claude recorded but dropped", []Platform{PlatformZCode}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if _, err := Init(dir, "v1", []Platform{PlatformClaude, PlatformZCode}); err != nil {
+				t.Fatalf("Init: %v", err)
+			}
+			files, err := Manifest()
+			if err != nil {
+				t.Fatal(err)
+			}
+			const edited = "local edit\n"
+			editedPath := ".agents/skills/bonsai-code/SKILL.md"
+			writeDisk(t, dir, editedPath, edited)
+			writeDisk(t, dir, ClaudeConfig, `{"hooks":[]}`)
+			zcodeBefore := readDisk(t, dir, ZCodeConfig)
+			before := snapshotTree(t, dir)
+
+			_, err = runUpdate(t, dir, files, true, tt.platforms...)
+			if err == nil || !strings.Contains(err.Error(), ClaudeConfig) {
+				t.Fatalf("Update --force = %v, want an error naming .claude/settings.json", err)
+			}
+			if got := readDisk(t, dir, editedPath); got != edited {
+				t.Errorf("the modified asset was overwritten: %q", got)
+			}
+			if after := snapshotTree(t, dir); !reflect.DeepEqual(before, after) {
+				t.Errorf("a refused update changed the tree:\nbefore %v\nafter  %v", before, after)
+			}
+			if got := readDisk(t, dir, ZCodeConfig); got != zcodeBefore {
+				t.Errorf(".zcode/config.json = %q, want it untouched", got)
 			}
 			if m := loadManifest(t, dir); m.Version != "v1" {
 				t.Errorf("manifest version = %q, want v1", m.Version)

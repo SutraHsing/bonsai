@@ -8,14 +8,17 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/SutraHsing/bonsai/internal/assets"
 )
 
 // sessionVars are the harness's session variables, which go test inherits
-// inside a ZCode or Claude Code session; every "no session" assertion has to
-// clear them first.
-var sessionVars = []string{"ZCODE_SESSION_ID", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDECODE"}
+// inside a ZCode or Claude Code session — plus Claude Code's project anchor,
+// which would otherwise steer the hook to the enclosing project; every "no
+// session" or "no project root" assertion clears them all first.
+var sessionVars = []string{"ZCODE_SESSION_ID", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDECODE", "CLAUDE_PROJECT_DIR"}
 
-// noSession empties the session variables for the test.
+// noSession empties the session variables and the project anchor for the test.
 func noSession(t *testing.T) {
 	t.Helper()
 	for _, key := range sessionVars {
@@ -491,9 +494,12 @@ func TestBindRejectsFinishedTask(t *testing.T) {
 }
 
 // TestRunInitHookTrustLine covers where init says the hook will need trust:
-// once, when zcode is selected, after any note on the config and before the
-// restart hint — and never without zcode.
+// once per selected hook platform, after any note on the config and before
+// the restart hint — Claude Code first when both are selected, and none
+// without a hook platform.
 func TestRunInitHookTrustLine(t *testing.T) {
+	claudeLine, zcodeLine := hookTrustLine(assets.PlatformClaude), hookTrustLine(assets.PlatformZCode)
+
 	t.Run("zcode selected", func(t *testing.T) {
 		t.Chdir(t.TempDir())
 		out, err := captureStdout(t, func() error {
@@ -502,15 +508,18 @@ func TestRunInitHookTrustLine(t *testing.T) {
 		if err != nil {
 			t.Fatalf("init: %v", err)
 		}
-		if n := strings.Count(out, hookTrustLine); n != 1 {
-			t.Errorf("%d trust lines, want 1:\n%s", n, out)
+		if n := strings.Count(out, zcodeLine); n != 1 {
+			t.Errorf("%d zcode trust lines, want 1:\n%s", n, out)
 		}
-		if trust, restart := strings.Index(out, hookTrustLine), strings.Index(out, "Restart the session"); trust < 0 || restart < trust {
+		if strings.Contains(out, claudeLine) {
+			t.Errorf("init without claude promised a Claude Code trust request:\n%s", out)
+		}
+		if trust, restart := strings.Index(out, zcodeLine), strings.Index(out, "Restart the session"); trust < 0 || restart < trust {
 			t.Errorf("the trust line should come before the restart hint:\n%s", out)
 		}
 	})
 
-	t.Run("zcode not selected", func(t *testing.T) {
+	t.Run("claude selected", func(t *testing.T) {
 		t.Chdir(t.TempDir())
 		out, err := captureStdout(t, func() error {
 			return runInitWith([]string{"--platform", "claude,codex"}, strings.NewReader(""))
@@ -518,8 +527,41 @@ func TestRunInitHookTrustLine(t *testing.T) {
 		if err != nil {
 			t.Fatalf("init: %v", err)
 		}
-		if strings.Contains(out, hookTrustLine) {
-			t.Errorf("init without zcode promised a trust request:\n%s", out)
+		if n := strings.Count(out, claudeLine); n != 1 {
+			t.Errorf("%d claude trust lines, want 1:\n%s", n, out)
+		}
+		if strings.Contains(out, zcodeLine) {
+			t.Errorf("init without zcode promised a ZCode trust request:\n%s", out)
+		}
+		if trust, restart := strings.Index(out, claudeLine), strings.Index(out, "Restart the session"); trust < 0 || restart < trust {
+			t.Errorf("the trust line should come before the restart hint:\n%s", out)
+		}
+	})
+
+	t.Run("both selected: claude first", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		out, err := captureStdout(t, func() error {
+			return runInitWith([]string{"--platform", "zcode,claude"}, strings.NewReader(""))
+		})
+		if err != nil {
+			t.Fatalf("init: %v", err)
+		}
+		claude, zcode := strings.Index(out, claudeLine), strings.Index(out, zcodeLine)
+		if claude < 0 || zcode < 0 || zcode < claude {
+			t.Errorf("want the claude trust line, then zcode's:\n%s", out)
+		}
+	})
+
+	t.Run("no hook platform selected", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		out, err := captureStdout(t, func() error {
+			return runInitWith([]string{"--platform", "codex"}, strings.NewReader(""))
+		})
+		if err != nil {
+			t.Fatalf("init: %v", err)
+		}
+		if strings.Contains(out, claudeLine) || strings.Contains(out, zcodeLine) {
+			t.Errorf("init without a hook platform promised a trust request:\n%s", out)
 		}
 	})
 
@@ -537,7 +579,7 @@ func TestRunInitHookTrustLine(t *testing.T) {
 		if err != nil {
 			t.Fatalf("init: %v", err)
 		}
-		note, trust, restart := strings.Index(out, wantHookOffNote), strings.Index(out, hookTrustLine), strings.Index(out, "Restart the session")
+		note, trust, restart := strings.Index(out, wantHookOffNote), strings.Index(out, zcodeLine), strings.Index(out, "Restart the session")
 		if note < 0 || trust < note || restart < trust {
 			t.Errorf("want the note, then the trust line, then the restart hint:\n%s", out)
 		}
@@ -548,10 +590,12 @@ func TestRunInitHookTrustLine(t *testing.T) {
 // the user reads it.
 const wantHookOffNote = "hooks.enabled is false in .zcode/config.json; the SessionStart hook stays off until you set it to true"
 
-// TestRunUpdateHookTrustLine covers update's side: the trust line only when
-// this pass wrote the entry — not on a clean pass, not on a conflict, where
-// the summary stays the last line; yes once --force puts the entry back.
+// TestRunUpdateHookTrustLine covers update's side for ZCode: the trust line
+// only when this pass wrote the entry — not on a clean pass, not on a
+// conflict, where the summary stays the last line; yes once --force puts the
+// entry back.
 func TestRunUpdateHookTrustLine(t *testing.T) {
+	zcodeLine := hookTrustLine(assets.PlatformZCode)
 	t.Chdir(t.TempDir())
 	if _, err := captureStdout(t, func() error {
 		return runInitWith([]string{"--platform", "zcode"}, strings.NewReader(""))
@@ -563,7 +607,7 @@ func TestRunUpdateHookTrustLine(t *testing.T) {
 	if err != nil {
 		t.Fatalf("clean update: %v", err)
 	}
-	if strings.Contains(out, hookTrustLine) {
+	if strings.Contains(out, zcodeLine) {
 		t.Errorf("a clean update promised a trust request:\n%s", out)
 	}
 
@@ -575,7 +619,7 @@ func TestRunUpdateHookTrustLine(t *testing.T) {
 	if !errors.As(err, &ec) || ec.code != 1 {
 		t.Fatalf("update over a removed entry = %v, want exit code 1", err)
 	}
-	if strings.Contains(out, hookTrustLine) {
+	if strings.Contains(out, zcodeLine) {
 		t.Errorf("a conflicted update promised a trust request:\n%s", out)
 	}
 	if last := out[strings.LastIndex(strings.TrimSuffix(out, "\n"), "\n")+1:]; last != "1 conflict (use --force to overwrite): .zcode/config.json\n" {
@@ -586,7 +630,147 @@ func TestRunUpdateHookTrustLine(t *testing.T) {
 	if err != nil {
 		t.Fatalf("update --force: %v", err)
 	}
-	if !strings.Contains(out, hookTrustLine) {
+	if !strings.Contains(out, zcodeLine) {
 		t.Errorf("update --force wrote the entry without asking for trust:\n%s", out)
 	}
+}
+
+// TestRunUpdateHookTrustLineClaude covers the same for Claude Code, including
+// the conflict summary naming .claude/settings.json.
+func TestRunUpdateHookTrustLineClaude(t *testing.T) {
+	claudeLine := hookTrustLine(assets.PlatformClaude)
+	t.Chdir(t.TempDir())
+	if _, err := captureStdout(t, func() error {
+		return runInitWith([]string{"--platform", "claude"}, strings.NewReader(""))
+	}); err != nil {
+		t.Fatalf("init: %v", err)
+	}
+
+	out, err := captureStdout(t, func() error { return run([]string{"update"}) })
+	if err != nil {
+		t.Fatalf("clean update: %v", err)
+	}
+	if strings.Contains(out, claudeLine) {
+		t.Errorf("a clean update promised a trust request:\n%s", out)
+	}
+
+	if err := os.WriteFile(filepath.Join(".claude", "settings.json"), []byte(`{"hooks":{"SessionStart":[]}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err = captureStdout(t, func() error { return run([]string{"update"}) })
+	var ec *exitError
+	if !errors.As(err, &ec) || ec.code != 1 {
+		t.Fatalf("update over a removed entry = %v, want exit code 1", err)
+	}
+	if strings.Contains(out, claudeLine) {
+		t.Errorf("a conflicted update promised a trust request:\n%s", out)
+	}
+	if last := out[strings.LastIndex(strings.TrimSuffix(out, "\n"), "\n")+1:]; last != "1 conflict (use --force to overwrite): .claude/settings.json\n" {
+		t.Errorf("last line = %q, want the conflict summary", last)
+	}
+
+	out, err = captureStdout(t, func() error { return run([]string{"update", "--force"}) })
+	if err != nil {
+		t.Fatalf("update --force: %v", err)
+	}
+	if !strings.Contains(out, claudeLine) {
+		t.Errorf("update --force wrote the entry without asking for trust:\n%s", out)
+	}
+}
+
+// TestHookSessionStartProjectAnchor covers CLAUDE_PROJECT_DIR: Claude Code's
+// hook runs in the session's current directory, which can drift into a task
+// worktree holding its own .bonsai/ but no tasks or session records — so the
+// hook finds the project root from the anchor first and falls back to the
+// current directory only when it leads nowhere.
+func TestHookSessionStartProjectAnchor(t *testing.T) {
+	noSession(t)
+	t.Chdir(t.TempDir())
+	a, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(a, ".bonsai", "tasks"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dir := newTask(t, "demo", "Demo")
+	bindTask(t, dir+" -> session sess_a\n", "--session", "sess_a", "demo")
+	want := "[bonsai] session task: " + dir + " (planning) → bonsai-plan"
+	const input = `{"session_id":"sess_a","hook_event_name":"SessionStart","source":"compact"}`
+
+	sub := filepath.Join(a, "sub", "dir")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(t.TempDir(), "missing")
+
+	// b stands in for a worktree checkout: a .bonsai/ with the tracked archive
+	// directory but no tasks and no session records.
+	b := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(b, ".bonsai", "tasks", "archive"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("from the worktree: anchor leads to the main checkout", func(t *testing.T) {
+		t.Chdir(b)
+		t.Setenv("CLAUDE_PROJECT_DIR", a)
+		if line, stderr, err := hookLine(t, input); err != nil || stderr != "" || line != want {
+			t.Errorf("hook = %q, %q, %v; want %q", line, stderr, err, want)
+		}
+	})
+
+	t.Run("anchor is a subdirectory of the project", func(t *testing.T) {
+		t.Chdir(b)
+		t.Setenv("CLAUDE_PROJECT_DIR", sub)
+		if line, stderr, err := hookLine(t, input); err != nil || stderr != "" || line != want {
+			t.Errorf("hook = %q, %q, %v; want %q", line, stderr, err, want)
+		}
+	})
+
+	t.Run("from the worktree: unset or missing anchor stays silent", func(t *testing.T) {
+		t.Chdir(b)
+		for _, tt := range []struct{ name, dir string }{
+			{"unset", ""},
+			{"missing", missing},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Setenv("CLAUDE_PROJECT_DIR", tt.dir)
+				stdout, stderr, err := captureOutput(t, withStdin(strings.NewReader(input)))
+				if err != nil || stdout != "" || stderr != "" {
+					t.Errorf("hook = %q, %q, %v; want silence and exit 0", stdout, stderr, err)
+				}
+			})
+		}
+	})
+
+	t.Run("from the project: bad anchor falls back to cwd", func(t *testing.T) {
+		t.Chdir(a)
+		for _, tt := range []struct{ name, dir string }{
+			{"unset", ""},
+			{"missing", missing},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Setenv("CLAUDE_PROJECT_DIR", tt.dir)
+				if line, stderr, err := hookLine(t, input); err != nil || stderr != "" || line != want {
+					t.Errorf("hook = %q, %q, %v; want %q", line, stderr, err, want)
+				}
+			})
+		}
+	})
+
+	t.Run("other commands ignore the anchor", func(t *testing.T) {
+		t.Chdir(b)
+		t.Setenv("CLAUDE_PROJECT_DIR", a)
+		out, err := captureStdout(t, func() error { return run([]string{"task", "new", "zzx", "Zzx"}) })
+		if err != nil {
+			t.Fatalf("task new: %v", err)
+		}
+		created := filepath.Join(b, ".bonsai", "tasks", filepath.Base(strings.TrimSpace(out)))
+		if _, err := os.Stat(created); err != nil {
+			t.Errorf("task not created under the cwd project: %v", err)
+		}
+		if matches, _ := filepath.Glob(filepath.Join(a, ".bonsai", "tasks", "*-zzx")); len(matches) != 0 {
+			t.Errorf("CLAUDE_PROJECT_DIR leaked into task new: created %v", matches)
+		}
+	})
 }

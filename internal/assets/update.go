@@ -27,12 +27,14 @@ import (
 // on conflict stays in the manifest at its baseline hash, so later runs keep
 // reporting it — and --force removes it — until resolved.
 //
-// The SessionStart hook is registered in .zcode/config.json: a shared config
-// edited in place, not a whole-file asset, so it is neither hashed nor among
-// the files. The manifest's hooks list is what tells update its entry went
+// The SessionStart hook is registered in each selected platform's config
+// (.claude/settings.json, .zcode/config.json): shared configs edited in
+// place, not whole-file assets, so they are neither hashed nor among the
+// files. The manifest's hooks list is what tells update an entry went
 // missing — removed by hand, it is a conflict kept unregistered until forced,
-// like a kept file, and the record stays for as long. Deselecting zcode takes
-// the entry back out. The config is read and checked before the first write.
+// like a kept file, and the record stays for as long. Deselecting a platform
+// takes its entry back out. Every hook config is read and checked before the
+// first write.
 func Update(dir, version string, src fs.FS, files []File, harness string, force bool, platforms []Platform) (Result, error) {
 	var res Result
 
@@ -57,13 +59,30 @@ func Update(dir, version string, src fs.FS, files []File, harness string, force 
 	res.Platforms = effective
 	live := FilterFiles(files, effective)
 
-	hooked := hasPlatform(effective, PlatformZCode)
-	recorded := slices.Contains(base.Hooks, string(PlatformZCode))
-	var hook *hookConfig
-	if hooked || recorded {
-		if hook, err = readHookConfig(dir); err != nil {
+	// Every platform whose hook is selected or was recorded gets its config
+	// read and checked up front, before anything is written.
+	type hookPlan struct {
+		spec     hookSpec
+		config   *hookConfig
+		hooked   bool
+		recorded bool
+	}
+	var plans []hookPlan
+	for _, p := range AllPlatforms {
+		spec, ok := hookSpecFor(p)
+		if !ok {
+			continue
+		}
+		hooked := hasPlatform(effective, p)
+		recorded := slices.Contains(base.Hooks, string(p))
+		if !hooked && !recorded {
+			continue
+		}
+		c, err := readHookConfig(dir, spec)
+		if err != nil {
 			return res, err
 		}
+		plans = append(plans, hookPlan{spec: spec, config: c, hooked: hooked, recorded: recorded})
 	}
 
 	liveSet := map[string]bool{}
@@ -137,28 +156,29 @@ func Update(dir, version string, src fs.FS, files []File, harness string, force 
 	}
 
 	var hooks []Platform
-	if hook != nil {
+	for _, plan := range plans {
+		hook := plan.config
 		switch {
-		case !hooked: // recorded, zcode no longer selected: the entry goes
+		case !plan.hooked: // recorded, no longer selected: the entry goes
 			_, err = hook.unregister(dir)
-		case !hook.hasHook() && recorded && !force:
+		case !hook.hasHook() && plan.recorded && !force:
 			// Removed by hand since the last pass: put back only under
 			// --force, the record staying so it is reported until then.
-			res.Conflicts = append(res.Conflicts, ZCodeConfig)
+			res.Conflicts = append(res.Conflicts, plan.spec.file)
 		default: // there already, newly adopted, or forced back
 			var registered HookResult
 			if registered, err = hook.register(dir); err == nil {
-				res.HookNotes = registered.Notes
+				res.HookNotes = append(res.HookNotes, registered.Notes...)
 				if registered.Added {
-					res.HooksAdded = []Platform{PlatformZCode}
+					res.HooksAdded = append(res.HooksAdded, plan.spec.platform)
 				}
 			}
 		}
 		if err != nil {
 			return res, err
 		}
-		if hooked {
-			hooks = []Platform{PlatformZCode}
+		if plan.hooked {
+			hooks = append(hooks, plan.spec.platform)
 		}
 	}
 

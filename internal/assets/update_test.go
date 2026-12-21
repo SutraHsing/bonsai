@@ -491,6 +491,9 @@ func TestUpdateForeignUntouched(t *testing.T) {
 	if err := os.Symlink("/opt/skills/elsewhere", filepath.Join(dir, ".claude", "skills", "elsewhere")); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := RegisterHook(dir, PlatformClaude); err != nil {
+		t.Fatal(err)
+	}
 	before := snapshotTree(t, dir)
 
 	res, err := Update(dir, "v2", src, files, newHarness, false, nil)
@@ -557,6 +560,9 @@ func TestUpdateCleanSync(t *testing.T) {
 	writeDisk(t, dir, "AGENTS.md", "# Mine\n\n"+newHarness)
 	linkSkill(t, dir, "keep")
 	linkSkill(t, dir, "fresh")
+	if _, err := RegisterHook(dir, PlatformClaude); err != nil {
+		t.Fatal(err)
+	}
 	before := snapshotTree(t, dir)
 
 	res, err := Update(dir, "v2", src, files, newHarness, false, nil)

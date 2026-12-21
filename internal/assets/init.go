@@ -25,8 +25,8 @@ type Result struct {
 	CLAUDE     bool       // whether CLAUDE.md was linked to AGENTS.md (Init only)
 	Removed    []string   // asset files Update deleted (retired and unmodified)
 	Conflicts  []string   // paths Update left alone as differing from the baseline; --force overwrites
-	HooksAdded []Platform // platforms whose SessionStart hook this pass registered (Init: selected; Update: the entry appended)
-	HookNotes  []string   // what to tell the user about hooks.enabled in the hook config, one line each
+	HooksAdded []Platform // platforms whose SessionStart hook this pass registered (Init: selected with a hook spec; Update: the entry appended)
+	HookNotes  []string   // what to tell the user about the global hook switch in a hook config, one line each
 	Platforms  []Platform // platforms installed (Init: selected; Update: effective)
 }
 
@@ -35,10 +35,11 @@ type Result struct {
 // that establishes it here (task.FindRoot is the opposite).
 //
 // Writing order: .bonsai/tasks/, asset files, symlinks, AGENTS.md, CLAUDE.md,
-// the SessionStart hook entry in .zcode/config.json (zcode selected), and
-// assets.json last so the manifest describes a fully written tree. The hook
-// config is read and checked before the first write: one that is not the shape
-// the hook needs is an error that leaves nothing half-installed.
+// the SessionStart hook entries in the selected platforms' configs
+// (.claude/settings.json, .zcode/config.json), and assets.json last so the
+// manifest describes a fully written tree. The hook configs are read and
+// checked before the first write: one that is not the shape the hook needs is
+// an error that leaves nothing half-installed.
 // Init refuses to run over an existing install record: rerunning would
 // rewrite user-modified assets without asking. bonsai update is the sync
 // path for an installed project.
@@ -59,11 +60,14 @@ func Init(dir, version string, platforms []Platform) (Result, error) {
 		return res, errors.New("at least one platform is required")
 	}
 
-	var hook *hookConfig // read up front, registered once the files are in place
-	if hasPlatform(platforms, PlatformZCode) {
-		if hook, err = readHookConfig(dir); err != nil {
+	specs := hookSpecs(platforms) // canonical order, claude before zcode
+	configs := make([]*hookConfig, 0, len(specs))
+	for _, spec := range specs { // read and checked before the first write
+		c, err := readHookConfig(dir, spec)
+		if err != nil {
 			return res, err
 		}
+		configs = append(configs, c)
 	}
 
 	if err := os.MkdirAll(filepath.Join(dir, ".bonsai", "tasks"), 0o755); err != nil {
@@ -106,13 +110,16 @@ func Init(dir, version string, platforms []Platform) (Result, error) {
 	}
 
 	var hooks []Platform
-	if hook != nil {
-		registered, err := hook.register(dir)
+	for i, spec := range specs {
+		registered, err := configs[i].register(dir)
 		if err != nil {
 			return res, err
 		}
-		res.HookNotes = registered.Notes
-		hooks, res.HooksAdded = []Platform{PlatformZCode}, []Platform{PlatformZCode}
+		res.HookNotes = append(res.HookNotes, registered.Notes...)
+		hooks = append(hooks, spec.platform)
+	}
+	if len(hooks) > 0 {
+		res.HooksAdded = append([]Platform(nil), hooks...)
 	}
 	if err := writeManifest(dir, version, sha256Hex([]byte(HarnessBlock())), platforms, hooks, files); err != nil {
 		return res, err
@@ -233,9 +240,10 @@ func ensureSymlink(path, target string) error {
 // update` diffs against. Harness is the hash of the harness segment the
 // installer intended (the embedded block): a segment that never matched it
 // conflicts on update instead of being overwritten. Hooks lists the platforms
-// whose SessionStart hook is registered in their config — .zcode/config.json
-// is a shared file edited in place, not a whole-file asset, so it is not
-// among Files; the record is what tells update the entry went missing.
+// whose SessionStart hook is registered in their config — .claude/settings.json
+// and .zcode/config.json are shared files edited in place, not whole-file
+// assets, so they are not among Files; the record is what tells update the
+// entry went missing.
 // Symlinks are absent on purpose: init and update rebuild them, they are not
 // versioned.
 type manifest struct {
