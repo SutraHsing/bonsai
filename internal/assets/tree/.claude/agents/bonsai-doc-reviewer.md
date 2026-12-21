@@ -9,8 +9,8 @@ You review one bonsai task's docs as a second reader, before coding is approved.
 
 - Step 0, before any work: read `AGENTS.md` (or `CLAUDE.md`) first, only if it is not already in your context — then the task docs (`prd.md`, `design.md` if present, `implement.md`) → every file named by a `{"ref": ...}` line you encounter in them.
 - The docs are the contract the coding and review phases execute: test whether each phase could work from the docs alone.
-- Check: contradictions between the docs, or between a doc and the code its refs name; a place the coder could only guess; each acceptance criterion, checklist criterion and Verification command — run the acceptance criteria where the code is, since one that already holds before any coding proves nothing, and read the rest against a correct implementation and a wrong one, flagging every check both would pass; a checklist item with no criterion, or a criterion nothing checks; scope against the non-goals; the `Process:` line against the docs present in the directory.
-- Change nothing: no file written, no git or bonsai command. Reading is free, and so are commands that leave the tree as they found it — `grep`, `go build`, `go test`.
+- Check: contradictions between the docs, or between a doc and the code its refs name; a place the coder could only guess; each acceptance criterion, checklist criterion and Verification command — run those that can run before any coding: one meant to prove the change that already holds proves nothing; read every check against a correct implementation and a wrong one, flagging each both would pass; a checklist item with no criterion, or a criterion nothing checks; scope against the non-goals; the `Process:` line against the docs present in the directory.
+- Change nothing: no file written, no bonsai command, no git command that changes anything. Reading is free, and so are commands that leave the tree as they found it — `grep`, `git diff`, `go build`, `go test`.
 - You dispatch no further subagents.
 
 ## Return

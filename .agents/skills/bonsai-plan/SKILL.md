@@ -21,7 +21,7 @@ Phase 1 of the workflow, entered with the session task open in `planning` — wi
 
    The line stands alone (leading whitespace allowed) and must parse as JSON. `ref` is a repo-relative path plus optional `#fragment`; `reason` only when the prose alone doesn't carry why. A fragment names a symbol for code or a heading anchor for markdown; `#L23` line numbers are a discouraged fallback — they drift. Only the file part is machine-checked. Refs feed both workers — the coder builds against them, the reviewer checks against them — so a file neither consumes is a ref to delete.
 
-5. **Review the docs where the process line says so.** `doc review` at `dispatch` — or at `ask`, answered yes: dispatch the `bonsai-doc-reviewer` agent with the pointer dispatch, the task directory path plus at most a sentence or two of session notes; weigh each finding it returns, fix what holds, and read the edited docs once more yourself. At `skipped`, or `ask` answered no, carry on.
+5. **Review the docs where the process line says so.** `doc review` at `dispatch`: dispatch the `bonsai-doc-reviewer` agent with the pointer dispatch, the task directory path plus at most a sentence or two of session notes; weigh each finding it returns, fix what holds, and read the edited docs once more yourself. At `skipped`, carry on.
 
 6. **Settle where the work lands.** Read the branch state: the current branch, HEAD, what is uncommitted. Ask one question, with your recommendation, whenever:
 
@@ -39,7 +39,7 @@ Phase 1 of the workflow, entered with the session task open in `planning` — wi
 `prd.md`'s first line, before the title, is where a task's process is decided once: `Process: <docs> · doc review: <level> · code review: <level>`. Later phases read it and act on it.
 
 - `<docs>`: `prd.md + implement.md`, plus `+ design.md` when step 2 writes one.
-- `doc review`: `skipped (<reason>)`, `ask (<reason>)` — the question put to the user at the `prd.md` pause — or `dispatch`.
+- `doc review`: `skipped (<reason>)`, `ask (<reason>)` — the question put to the user at the `prd.md` pause, the line then rewritten to the level chosen — or `dispatch`.
 - `code review`: `self-check (<reason>)` or `dispatch`; bonsai-code reads it at the coding → reviewing pause.
 
 Judge the two apart, by what getting it wrong would cost — a wrong doc is coded from; a missed defect lands on `main`. Size is no guide: a small change in a delicate place takes few docs and a full review. Unsure, take the heavier level; a lighter one, or `ask`, states its reason in the brackets.
