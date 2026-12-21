@@ -70,7 +70,15 @@
   `prd.md` 默认 4、6 与 `design.md` 4.1、4.4 已同步，worktree 里的文本由 reviewer 按它修改。
 - 复核（2026-12-21，第二次派 `bonsai-reviewer`）：对 `afb87dc` 之后的全部改动再审一遍，干净通过，
   没有新问题，没有修复。用户决定提交修复：`0f4b8dc`。
-- 落地后由 dispatcher 与用户一起做验收 10（dogfood），结果记在这里。
+- 落地与 dogfood（2026-12-21，验收 10，用户说“继续”之后）：worktree 里 `git rebase main`（`main`
+  上已有归档提交 `5a036ae`），主检出 `git merge --ff-only process-by-task-size`，`main` 上重跑
+  build、vet、test、gofmt 全部通过，推送 `afb87dc..ef2c258`，删除 worktree 和分支。变基后功能提交
+  是 `957ea4d`、审核修复是 `ef2c258`。先 `go install ./cmd/bonsai`，再在仓库根目录运行
+  `bonsai update`：退出 0，没有 conflict，harness block 不变，写出
+  `.zcode/agents/bonsai-doc-reviewer.md`，与正本逐字节相同，`.zcode/agents/` 下列出 3 个文件。
+  `.zcode/agents/` 下另外两个文件是被 git 跟踪的，所以这份新副本随本记录一起提交。
+  没有卡住的地方。验收 10 的后半句——之后的第一个任务在 PRD 确认时呈现第一行、第一个小任务按
+  判断取档——发生在后续任务里，到那时记在那些任务的文档中。
 
 ## Verification
 
