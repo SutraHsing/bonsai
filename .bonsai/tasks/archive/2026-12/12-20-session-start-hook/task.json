@@ -1,0 +1,7 @@
+{
+  "status": "finished",
+  "title": "SessionStart hook: one-line pin plus a persisted session-task binding",
+  "base": "c690e8c8d7013b6f94b4f814dc7727af48abb165",
+  "branch": "session-start-hook",
+  "finishedAt": "2026-12-21T09:58:27+08:00"
+}
