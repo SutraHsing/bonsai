@@ -7,11 +7,11 @@ Phase 1 of the workflow, entered with the session task open in `planning` — wi
 
 ## Steps
 
-1. **Interview one question at a time.** Each round, ask the single question that unblocks the most decisions. Write `prd.md` once goal and acceptance criteria are stable: goal, non-goals, acceptance criteria — each criterion checkable by a command or a file's content. Then pause: present `prd.md` to the user and ask whether to proceed — proceeding means writing the design and the checklist; a user who wants to keep discussing returns to the interview.
+1. **Interview one question at a time.** Each round, ask the single question that unblocks the most decisions. Write `prd.md` once goal and acceptance criteria are stable: goal, non-goals, acceptance criteria — each a command with the result it must print, one per thing this task's change must hold — and, as its first line, the process line. Then pause: present `prd.md` and the process line to the user and ask whether to proceed — proceeding means writing the rest of the docs; the user may overrule any part of the line; a user who wants to keep discussing returns to the interview.
 
 2. **Design only at boundaries.** If the task introduces a package boundary, an external contract, or a real trade-off, write `design.md`: chosen approach, rejected alternatives and why, the contracts others code against. Otherwise skip the file — simple tasks carry their design in the checklist.
 
-3. **Write `implement.md`**: an ordered checklist where every item names its completion criterion (a command passing, a file existing, a behavior observable); a **Verification** section with the commands that prove the whole task done; a **Rollback** section with how to undo each step.
+3. **Write `implement.md`.** Write each check, and each verbatim text, once: an ordered checklist whose items say what to change — the verbatim text lives here when there is no `design.md` — and name as their completion criterion the acceptance criterion or Verification line they fulfil, with a check of their own only where neither covers it; a **Verification** section holding the commands that keep the project as a whole true — build, tests, format, generated files — and ending with a line that sends the reader to each acceptance criterion of `prd.md`; a **Rollback** section with how to undo each step; a **Dispatcher notes** section for what the dispatcher decides and does along the way.
 
 4. **Embed refs beside the prose.** Where the docs lean on knowledge that already exists, anchor it with a ref line next to that prose:
 
@@ -21,7 +21,9 @@ Phase 1 of the workflow, entered with the session task open in `planning` — wi
 
    The line stands alone (leading whitespace allowed) and must parse as JSON. `ref` is a repo-relative path plus optional `#fragment`; `reason` only when the prose alone doesn't carry why. A fragment names a symbol for code or a heading anchor for markdown; `#L23` line numbers are a discouraged fallback — they drift. Only the file part is machine-checked. Refs feed both workers — the coder builds against them, the reviewer checks against them — so a file neither consumes is a ref to delete.
 
-5. **Settle where the work lands.** Read the branch state: the current branch, HEAD, what is uncommitted. Ask one question, with your recommendation, whenever:
+5. **Review the docs where the process line says so.** `doc review` at `dispatch` — or at `ask`, answered yes: dispatch the `bonsai-doc-reviewer` agent with the pointer dispatch, the task directory path plus at most a sentence or two of session notes; weigh each finding it returns, fix what holds, and read the edited docs once more yourself. At `skipped`, or `ask` answered no, carry on.
+
+6. **Settle where the work lands.** Read the branch state: the current branch, HEAD, what is uncommitted. Ask one question, with your recommendation, whenever:
 
    - AGENTS.md states no branch convention → a branch, named by the user (recommend the slug); a convention line settles it for later tasks;
    - on another branch → switch back to an updated main branch, unless this task builds on its unmerged work; a branch still owned by an unfinished task → resolve that task first;
@@ -30,4 +32,14 @@ Phase 1 of the workflow, entered with the session task open in `planning` — wi
 
    Then follow the convention where AGENTS.md states one — asking only for the branch name where it leaves naming to the developer — and run the agreed git commands yourself, before advancing. Where the convention puts the task's code in a linked worktree, create it as the convention says and leave the checkout where it is: sessions and bonsai commands keep running here.
 
-6. **Advance on approval.** Present the task docs and where the work lands, and ask for approval to start; only on approval run `bonsai task advance <slug>` — with `--worktree <dir>` first when the code is in a linked worktree, the one transition that records it — it checks the planning gate, records the base commit and branch, and moves the task to `coding` — and continue with the bonsai-code skill.
+7. **Advance on approval.** Present the task docs and where the work lands, and ask for approval to start; only on approval run `bonsai task advance <slug>` — with `--worktree <dir>` first when the code is in a linked worktree, the one transition that records it — it checks the planning gate, records the base commit and branch, and moves the task to `coding` — and continue with the bonsai-code skill.
+
+## The process line
+
+`prd.md`'s first line, before the title, is where a task's process is decided once: `Process: <docs> · doc review: <level> · code review: <level>`. Later phases read it and act on it.
+
+- `<docs>`: `prd.md + implement.md`, plus `+ design.md` when step 2 writes one.
+- `doc review`: `skipped (<reason>)`, `ask (<reason>)` — the question put to the user at the `prd.md` pause — or `dispatch`.
+- `code review`: `self-check (<reason>)` or `dispatch`; bonsai-code reads it at the coding → reviewing pause.
+
+Judge the two apart, by what getting it wrong would cost — a wrong doc is coded from; a missed defect lands on `main`. Size is no guide: a small change in a delicate place takes few docs and a full review. Unsure, take the heavier level; a lighter one, or `ask`, states its reason in the brackets.

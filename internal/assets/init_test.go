@@ -126,11 +126,11 @@ func TestInitFreshProject(t *testing.T) {
 			t.Errorf("%s missing from the manifest or differing from the embedded copy", f.Path)
 		}
 	}
-	// 16 files: 8 under .agents/skills (five phase/entry skills plus the
-	// writing-for-agents trio), plus the two agents rendered for each of the
+	// 20 files: 8 under .agents/skills (five phase/entry skills plus the
+	// writing-for-agents trio), plus the three agents rendered for each of the
 	// four platforms.
-	if len(m.Files) != 16 {
-		t.Errorf("manifest lists %d files, want 16", len(m.Files))
+	if len(m.Files) != 20 {
+		t.Errorf("manifest lists %d files, want 20", len(m.Files))
 	}
 	if got, want := m.Platforms, []string{"claude", "opencode", "codex", "zcode"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("manifest platforms = %v, want %v", got, want)
@@ -140,12 +140,16 @@ func TestInitFreshProject(t *testing.T) {
 	}
 	for _, p := range []string{
 		".claude/agents/bonsai-coder.md",
+		".claude/agents/bonsai-doc-reviewer.md",
 		".claude/agents/bonsai-reviewer.md",
 		".opencode/agents/bonsai-coder.md",
+		".opencode/agents/bonsai-doc-reviewer.md",
 		".opencode/agents/bonsai-reviewer.md",
 		".codex/agents/bonsai-coder.toml",
+		".codex/agents/bonsai-doc-reviewer.toml",
 		".codex/agents/bonsai-reviewer.toml",
 		".zcode/agents/bonsai-coder.md",
+		".zcode/agents/bonsai-doc-reviewer.md",
 		".zcode/agents/bonsai-reviewer.md",
 		".agents/skills/bonsai-code/SKILL.md",
 	} {
@@ -230,17 +234,19 @@ func TestInitPlatformSubset(t *testing.T) {
 	for _, p := range []string{
 		".agents/skills/bonsai-code/SKILL.md",
 		".opencode/agents/bonsai-coder.md",
+		".opencode/agents/bonsai-doc-reviewer.md",
 		".opencode/agents/bonsai-reviewer.md",
 		".codex/agents/bonsai-coder.toml",
+		".codex/agents/bonsai-doc-reviewer.toml",
 		".codex/agents/bonsai-reviewer.toml",
 	} {
 		if !installed[p] {
 			t.Errorf("manifest missing %s", p)
 		}
 	}
-	// 8 shared skill files + 2 opencode + 2 codex.
-	if len(m.Files) != 12 {
-		t.Errorf("manifest lists %d files, want 12", len(m.Files))
+	// 8 shared skill files + 3 opencode + 3 codex.
+	if len(m.Files) != 14 {
+		t.Errorf("manifest lists %d files, want 14", len(m.Files))
 	}
 }
 
