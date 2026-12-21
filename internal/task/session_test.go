@@ -628,7 +628,7 @@ func TestAdvanceClearsSessionBindings(t *testing.T) {
 		}
 		writeSession(t, s, "zcode-broken.json", "{not json")
 
-		if _, err := s.Advance("12-20-demo"); err != nil {
+		if _, err := s.Advance("12-20-demo", ""); err != nil {
 			t.Fatalf("Advance: %v", err)
 		}
 		for file, kept := range map[string]bool{
@@ -649,7 +649,7 @@ func TestAdvanceClearsSessionBindings(t *testing.T) {
 	t.Run("finished without a sessions directory", func(t *testing.T) {
 		s := newTestStore(t)
 		addTask(t, s, "12-20-demo", StatusFinishing, nil)
-		if _, err := s.Advance("12-20-demo"); err != nil {
+		if _, err := s.Advance("12-20-demo", ""); err != nil {
 			t.Fatalf("Advance: %v", err)
 		}
 		if _, err := os.Stat(filepath.Join(s.root, ".bonsai", ".runtime")); !errors.Is(err, os.ErrNotExist) {
@@ -664,7 +664,7 @@ func TestAdvanceClearsSessionBindings(t *testing.T) {
 		if err := s.Bind("12-20-demo", platformZCode, "sess_a"); err != nil {
 			t.Fatalf("Bind: %v", err)
 		}
-		if _, err := s.Advance("12-20-demo"); err != nil {
+		if _, err := s.Advance("12-20-demo", ""); err != nil {
 			t.Fatalf("Advance: %v", err)
 		}
 		if got, err := s.LookupBinding(platformZCode, "sess_a"); err != nil || got != "12-20-demo" {
@@ -679,7 +679,7 @@ func TestAdvanceClearsSessionBindings(t *testing.T) {
 		if err := s.Bind("12-20-demo", platformZCode, "sess_a"); err != nil {
 			t.Fatalf("Bind: %v", err)
 		}
-		if _, err := s.Advance("12-20-demo"); err == nil {
+		if _, err := s.Advance("12-20-demo", ""); err == nil {
 			t.Fatal("Advance should fail the gate")
 		}
 		if got, err := s.LookupBinding(platformZCode, "sess_a"); err != nil || got != "12-20-demo" {

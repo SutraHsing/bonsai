@@ -47,9 +47,11 @@ gitignores its own copy; the asset source keeps no install record).
 
 `bonsai task` owns the task lifecycle: `new <slug> <title>` opens a task,
 `advance [task]` moves it to its next status, refusing the move when its gate
-fails. The skills run them for you; when `bonsai` is missing, they stop and
-ask for it. `bind <task>` ties the session to a task so the hook can name it;
-`list`, `status` and `refs` are there for looking.
+fails. A convention that keeps a task's code in a linked git worktree passes
+its directory — `advance --worktree <dir> [task]` — and the skills work there.
+The skills run these commands for you; when `bonsai` is missing, they stop
+and ask for it. `bind <task>` ties the session to a task so the hook can name
+it; `list`, `status` and `refs` are there for looking.
 
 ## Philosophy
 

@@ -9,6 +9,7 @@ type Task struct {
 	Title      string `json:"title"`
 	Base       string `json:"base,omitempty"`       // full SHA of the commit the task's changes start from, read from HEAD once as the task enters coding
 	Branch     string `json:"branch,omitempty"`     // branch the changes land on, read with Base; empty on a detached HEAD
+	Worktree   string `json:"worktree,omitempty"`   // linked worktree holding the task's code, relative to the project root; recorded with Base and Branch, absent when the code is in the checkout itself
 	FinishedAt string `json:"finishedAt,omitempty"` // RFC 3339, finished only
 }
 

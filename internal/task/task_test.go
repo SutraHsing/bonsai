@@ -112,7 +112,7 @@ func TestAdvanceLifecycle(t *testing.T) {
 			}
 			addTask(t, s, "11-15-"+tt.from, tt.from, files)
 
-			got, err := s.Advance("11-15-" + tt.from)
+			got, err := s.Advance("11-15-"+tt.from, "")
 			if err != nil {
 				t.Fatalf("Advance: %v", err)
 			}
@@ -141,7 +141,7 @@ func TestAdvanceTerminal(t *testing.T) {
 	s := newTestStore(t)
 	addTask(t, s, "11-15-done", StatusFinished, nil)
 
-	if _, err := s.Advance("11-15-done"); err == nil {
+	if _, err := s.Advance("11-15-done", ""); err == nil {
 		t.Fatal("advancing a finished task should fail")
 	} else if !strings.Contains(err.Error(), StatusFinished) {
 		t.Errorf("error %q should name the terminal status", err)
@@ -222,7 +222,7 @@ func TestPlanningGate(t *testing.T) {
 			}
 			addTask(t, s, "11-15-gate", StatusPlanning, tt.files)
 
-			got, err := s.Advance("11-15-gate")
+			got, err := s.Advance("11-15-gate", "")
 			if tt.wantErr == "" {
 				if err != nil {
 					t.Fatalf("Advance should pass the gate: %v", err)
@@ -253,7 +253,7 @@ func TestAdvanceRecordsBase(t *testing.T) {
 		gitRoot(t, s.root)
 		addTask(t, s, "12-20-demo", StatusPlanning, gateFiles)
 
-		got, err := s.Advance("12-20-demo")
+		got, err := s.Advance("12-20-demo", "")
 		if err != nil {
 			t.Fatalf("Advance: %v", err)
 		}
@@ -272,12 +272,12 @@ func TestAdvanceRecordsBase(t *testing.T) {
 		s := newTestStore(t)
 		gitRoot(t, s.root)
 		addTask(t, s, "12-20-demo", StatusPlanning, gateFiles)
-		first, err := s.Advance("12-20-demo")
+		first, err := s.Advance("12-20-demo", "")
 		if err != nil {
 			t.Fatalf("Advance into coding: %v", err)
 		}
 		for _, status := range []string{StatusReviewing, StatusFinishing, StatusFinished} {
-			got, err := s.Advance("12-20-demo")
+			got, err := s.Advance("12-20-demo", "")
 			if err != nil {
 				t.Fatalf("Advance to %s: %v", status, err)
 			}
@@ -293,7 +293,7 @@ func TestAdvanceRecordsBase(t *testing.T) {
 		runGit(t, s.root, "checkout", "-q", "--detach")
 		addTask(t, s, "12-20-loose", StatusPlanning, gateFiles)
 
-		got, err := s.Advance("12-20-loose")
+		got, err := s.Advance("12-20-loose", "")
 		if err != nil {
 			t.Fatalf("Advance: %v", err)
 		}
@@ -335,7 +335,7 @@ func TestAdvanceRecordsBase(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			_, err = s.Advance("12-20-demo")
+			_, err = s.Advance("12-20-demo", "")
 			if err == nil || !strings.Contains(err.Error(), "cannot resolve HEAD") || !strings.Contains(err.Error(), tt.wantReason) {
 				t.Fatalf("Advance = %v, want a cannot resolve HEAD error naming %q", err, tt.wantReason)
 			}
@@ -348,6 +348,255 @@ func TestAdvanceRecordsBase(t *testing.T) {
 			}
 		})
 	}
+}
+
+// worktreeDir is a task's worktree where the convention puts it: beside the
+// repository at root, under root's own directory name.
+func worktreeDir(root, name string) string {
+	return filepath.Join(root, "..", filepath.Base(root)+"-worktrees", name)
+}
+
+// worktreeRecorded is worktreeDir as task.json records it: relative to root.
+func worktreeRecorded(root, name string) string {
+	return "../" + filepath.Base(root) + "-worktrees/" + name
+}
+
+// worktreeStore is a test store whose root is a git repository holding one
+// linked worktree, on the branch name cut from main, and hands back the
+// store, the worktree's path, and the form task.json should record it in.
+func worktreeStore(t *testing.T, name string) (s *Store, wt, recorded string) {
+	t.Helper()
+	s = newTestStore(t)
+	gitRoot(t, s.root)
+	wt = worktreeDir(s.root, name)
+	runGit(t, s.root, "worktree", "add", "-q", "-b", name, wt, "main")
+	return s, wt, worktreeRecorded(s.root, name)
+}
+
+// readTaskJSON is the task's task.json as on disk, for before-and-after
+// comparisons.
+func readTaskJSON(t *testing.T, s *Store, name string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(s.file(name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+// TestAdvanceRecordsWorktree covers the worktree recorded as a task enters
+// coding: a linked worktree passes the check, is recorded relative to the
+// project root, and supplies the base and branch — handed over by absolute
+// path, by a relative path from below the root, or through a symlink; the
+// option left out records no worktree at all; and the later transitions
+// leave the record alone.
+func TestAdvanceRecordsWorktree(t *testing.T) {
+	requireGit(t)
+
+	t.Run("without the option nothing is recorded", func(t *testing.T) {
+		s, _, _ := worktreeStore(t, "12-20-demo")
+		addTask(t, s, "12-20-demo", StatusPlanning, gateFiles)
+
+		got, err := s.Advance("12-20-demo", "")
+		if err != nil {
+			t.Fatalf("Advance: %v", err)
+		}
+		if got.Worktree != "" || got.Branch != "main" {
+			t.Errorf("worktree/branch = %q/%q, want none and main", got.Worktree, got.Branch)
+		}
+		if data := readTaskJSON(t, s, "12-20-demo"); strings.Contains(string(data), `"worktree"`) {
+			t.Errorf("task.json carries a worktree key:\n%s", data)
+		}
+	})
+
+	t.Run("a linked worktree is recorded relative to the project root", func(t *testing.T) {
+		s, wt, recorded := worktreeStore(t, "12-20-demo")
+		// A commit of its own moves the worktree's HEAD off the checkout's, so
+		// a base read in the wrong directory shows.
+		if err := os.WriteFile(filepath.Join(wt, "code.txt"), []byte("code\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		runGit(t, wt, "add", "code.txt")
+		runGit(t, wt, "commit", "-q", "-m", "feat: code")
+		head := runGit(t, wt, "rev-parse", "HEAD")
+		addTask(t, s, "12-20-demo", StatusPlanning, gateFiles)
+
+		got, err := s.Advance("12-20-demo", wt)
+		if err != nil {
+			t.Fatalf("Advance: %v", err)
+		}
+		if got.Base != head || got.Branch != "12-20-demo" {
+			t.Errorf("base/branch = %q/%q, want the worktree's HEAD %s and branch", got.Base, got.Branch, head)
+		}
+		if got.Worktree != recorded {
+			t.Errorf("worktree = %q, want %q", got.Worktree, recorded)
+		}
+		if reloaded, err := s.Load("12-20-demo"); err != nil || reloaded != got {
+			t.Errorf("task.json on disk = %+v (%v), want %+v", reloaded, err, got)
+		}
+	})
+
+	t.Run("a relative path from a subdirectory of the project root", func(t *testing.T) {
+		s, _, recorded := worktreeStore(t, "12-20-demo")
+		addTask(t, s, "12-20-demo", StatusPlanning, gateFiles)
+		t.Chdir(filepath.Join(s.root, "internal")) // bonsai runs from below the root too
+
+		got, err := s.Advance("12-20-demo", "../../"+strings.TrimPrefix(recorded, "../"))
+		if err != nil {
+			t.Fatalf("Advance: %v", err)
+		}
+		if got.Worktree != recorded {
+			t.Errorf("worktree = %q, want %q", got.Worktree, recorded)
+		}
+	})
+
+	t.Run("a symlink to the worktree is the worktree", func(t *testing.T) {
+		s, wt, _ := worktreeStore(t, "12-20-demo")
+		link := filepath.Join(s.root, "..", "demo-link")
+		if err := os.Symlink(wt, link); err != nil {
+			t.Fatal(err)
+		}
+		addTask(t, s, "12-20-demo", StatusPlanning, gateFiles)
+
+		got, err := s.Advance("12-20-demo", link)
+		if err != nil {
+			t.Fatalf("Advance: %v", err)
+		}
+		if want := "../demo-link"; got.Worktree != want {
+			t.Errorf("worktree = %q, want the path given, %q", got.Worktree, want)
+		}
+	})
+
+	t.Run("a detached HEAD in the worktree records the base and the worktree only", func(t *testing.T) {
+		s := newTestStore(t)
+		gitRoot(t, s.root)
+		wt := worktreeDir(s.root, "12-20-loose")
+		runGit(t, s.root, "worktree", "add", "-q", "--detach", wt, "main")
+		addTask(t, s, "12-20-loose", StatusPlanning, gateFiles)
+
+		got, err := s.Advance("12-20-loose", wt)
+		if err != nil {
+			t.Fatalf("Advance: %v", err)
+		}
+		if want := runGit(t, wt, "rev-parse", "HEAD"); got.Base != want || got.Branch != "" || got.Worktree != worktreeRecorded(s.root, "12-20-loose") {
+			t.Errorf("base/branch/worktree = %q/%q/%q, want %s, none and %q", got.Base, got.Branch, got.Worktree, want, worktreeRecorded(s.root, "12-20-loose"))
+		}
+		if data := readTaskJSON(t, s, "12-20-loose"); strings.Contains(string(data), `"branch"`) {
+			t.Errorf("task.json records a branch on a detached HEAD:\n%s", data)
+		}
+	})
+
+	t.Run("later transitions leave the worktree alone", func(t *testing.T) {
+		s, wt, recorded := worktreeStore(t, "12-20-demo")
+		addTask(t, s, "12-20-demo", StatusPlanning, gateFiles)
+		first, err := s.Advance("12-20-demo", wt)
+		if err != nil {
+			t.Fatalf("Advance into coding: %v", err)
+		}
+		for _, status := range []string{StatusReviewing, StatusFinishing, StatusFinished} {
+			got, err := s.Advance("12-20-demo", "")
+			if err != nil {
+				t.Fatalf("Advance to %s: %v", status, err)
+			}
+			if got.Base != first.Base || got.Branch != first.Branch || got.Worktree != recorded {
+				t.Errorf("at %s: base/branch/worktree = %q/%q/%q, want %q/%q/%q", status, got.Base, got.Branch, got.Worktree, first.Base, first.Branch, recorded)
+			}
+		}
+	})
+}
+
+// TestAdvanceRefusesWorktree covers the no side of --worktree: a path that is
+// not a linked worktree of the project's repository fails the gate naming
+// which kind it is, the planning gate still comes first, the option is
+// refused once the task has left planning — and in every case task.json is
+// left as it was.
+func TestAdvanceRefusesWorktree(t *testing.T) {
+	requireGit(t)
+
+	t.Run("paths that are no linked worktree of this repository", func(t *testing.T) {
+		s, wt, _ := worktreeStore(t, "12-20-demo")
+		if err := os.MkdirAll(filepath.Join(wt, "docs"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		theirs := t.TempDir()
+		if err := os.WriteFile(filepath.Join(theirs, "README.md"), []byte("theirs\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		gitRoot(t, theirs)
+		theirWorktree := worktreeDir(theirs, "theirs")
+		runGit(t, theirs, "worktree", "add", "-q", "-b", "theirs", theirWorktree, "main")
+
+		for _, tt := range []struct {
+			name string
+			path string
+			want string
+		}{
+			{"the main checkout", s.root, "that is the main checkout"},
+			{"a plain directory in the repository", s.dir("12-20-demo"), "not a linked worktree"},
+			{"a subdirectory of the worktree", filepath.Join(wt, "docs"), "not a linked worktree"},
+			{"a linked worktree of another repository", theirWorktree, "not a linked worktree"},
+			{"a path that does not exist", filepath.Join(s.root, "..", "missing"), "not a directory"},
+			{"a file", filepath.Join(s.root, "docs", "anchor.md"), "not a directory"},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				addTask(t, s, "12-20-demo", StatusPlanning, gateFiles)
+				before := readTaskJSON(t, s, "12-20-demo")
+
+				_, err := s.Advance("12-20-demo", tt.path)
+				if want := "planning -> coding gate failed: --worktree " + tt.path + ": " + tt.want; err == nil || !strings.Contains(err.Error(), want) {
+					t.Fatalf("Advance = %v, want an error containing %q", err, want)
+				}
+				if after := readTaskJSON(t, s, "12-20-demo"); !bytes.Equal(after, before) {
+					t.Errorf("task.json changed under a refused advance:\n%s", after)
+				}
+			})
+		}
+	})
+
+	t.Run("the planning gate is checked before the worktree", func(t *testing.T) {
+		s, _, _ := worktreeStore(t, "12-20-demo")
+		addTask(t, s, "12-20-demo", StatusPlanning, nil) // no gate files
+		before := readTaskJSON(t, s, "12-20-demo")
+
+		_, err := s.Advance("12-20-demo", filepath.Join(s.root, "..", "missing"))
+		if err == nil || !strings.Contains(err.Error(), "gate failed: missing prd.md") || strings.Contains(err.Error(), "--worktree") {
+			t.Fatalf("Advance = %v, want the planning gate failing before the worktree is looked at", err)
+		}
+		if after := readTaskJSON(t, s, "12-20-demo"); !bytes.Equal(after, before) {
+			t.Errorf("task.json changed under a failed gate:\n%s", after)
+		}
+	})
+
+	t.Run("the option is refused once the task has left planning", func(t *testing.T) {
+		for _, status := range []string{StatusCoding, StatusReviewing, StatusFinishing} {
+			t.Run(status, func(t *testing.T) {
+				s, wt, _ := worktreeStore(t, "12-20-demo")
+				addTask(t, s, "12-20-demo", status, nil)
+				before := readTaskJSON(t, s, "12-20-demo")
+
+				_, err := s.Advance("12-20-demo", wt)
+				if err == nil || !strings.Contains(err.Error(), "--worktree is recorded only as a task enters coding, not from "+status) {
+					t.Fatalf("Advance = %v, want the error naming %s as the status it was given from", err, status)
+				}
+				if after := readTaskJSON(t, s, "12-20-demo"); !bytes.Equal(after, before) {
+					t.Errorf("task.json changed under a refused advance:\n%s", after)
+				}
+			})
+		}
+	})
+
+	t.Run("a finished task still reports it is finished", func(t *testing.T) {
+		s, wt, _ := worktreeStore(t, "12-20-demo")
+		addTask(t, s, "12-20-demo", StatusFinished, nil)
+		before := readTaskJSON(t, s, "12-20-demo")
+
+		if _, err := s.Advance("12-20-demo", wt); err == nil || !strings.Contains(err.Error(), `cannot advance from "finished"`) {
+			t.Fatalf("Advance = %v, want the terminal status named", err)
+		}
+		if after := readTaskJSON(t, s, "12-20-demo"); !bytes.Equal(after, before) {
+			t.Errorf("task.json changed under a refused advance:\n%s", after)
+		}
+	})
 }
 
 func TestResolve(t *testing.T) {

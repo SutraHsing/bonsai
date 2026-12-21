@@ -37,8 +37,9 @@ const taskUsage = `usage: bonsai task <command> [args]
 commands:
   new <slug> <title>    create a planning task in .bonsai/tasks/{MM-DD-slug}
   list                  list unfinished tasks
-  status [task]         print a task's status, title, base and branch
-  advance [task]        move a task to its next status
+  status [task]         print a task's status, title, base, branch and worktree
+  advance [--worktree <dir>] [task]
+                        move a task to its next status
   bind [--session <id>] <task>
                         bind this session to a task
   refs [task]           print the task docs' inline refs as JSONL
@@ -47,6 +48,7 @@ A task argument is the full directory name or its unique slug (the name
 without the MM-DD- prefix); without one, the single unfinished task is used.`
 
 const (
+	advanceUsage  = "usage: bonsai task advance [--worktree <dir>] [task]"
 	hookUsage     = "usage: bonsai hook session-start [--session <id>]"
 	bindUsage     = "usage: bonsai task bind [--session <id>] <task>"
 	hookTrustLine = "ZCode will ask you to trust this workspace's hook at the next session start"
@@ -426,11 +428,19 @@ func runStatus(args []string) error {
 			fmt.Printf("Branch: %s\n", t.Branch)
 		}
 	}
+	if t.Worktree != "" {
+		fmt.Printf("Worktree: %s\n", t.Worktree)
+	}
 	return nil
 }
 
+// runAdvance moves a task to its next status. --worktree names the linked
+// git worktree holding the task's code, recorded by the one transition that
+// takes it, into coding; the options come before the task, as everywhere in
+// bonsai.
 func runAdvance(args []string) error {
-	fs := cmdFlagSet("task advance", "usage: bonsai task advance [task]")
+	fs := cmdFlagSet("task advance", advanceUsage)
+	worktree := fs.String("worktree", "", "linked worktree holding the task's code")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -446,13 +456,16 @@ func runAdvance(args []string) error {
 	if err != nil {
 		return err
 	}
-	t, err := s.Advance(name)
+	t, err := s.Advance(name, *worktree)
 	if err != nil {
 		return err
 	}
 	fmt.Printf("%s -> %s\n", name, t.Status)
 	if t.Base != "" {
 		fmt.Println(baseLine(t))
+	}
+	if t.Worktree != "" {
+		fmt.Printf("worktree: %s\n", t.Worktree)
 	}
 	return nil
 }

@@ -9,7 +9,7 @@ Bonsai is an agent-native workflow toolkit (Go CLI + agent assets). It is shaped
 - Hooks are seasoning: a few, small, event-driven; native agent mechanisms come first.
 - Match the surrounding code style; comment density follows the code, not a template.
 - CLAUDE.md is a symlink to AGENTS.md: one guide, whichever your harness loads.
-- Tasks branch from `main`.
+- Tasks work in a git worktree, one per task, beside the main checkout: `../<repo>-worktrees/<task dir>`, `<repo>` being the checkout's directory name, on a branch named by the slug and cut from an updated `main`. Sessions and bonsai commands stay in the main checkout, which stays on `main`; the code lives in the worktree.
 
 # Bonsai Harness Workflow Instructions
 

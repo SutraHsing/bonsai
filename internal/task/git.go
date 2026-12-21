@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 )
 
@@ -29,6 +30,52 @@ func head(root string) (base, branch string, err error) {
 	}
 	branch, err = gitOutput(root, "branch", "--show-current")
 	return base, branch, err
+}
+
+// linkedWorktree checks that dir — a path as given, relative to the current
+// directory — is a linked worktree of the repository at root, and returns it
+// as an absolute path: the place a task's code lives and whose HEAD and branch
+// it records as it enters coding. git lists the repository's worktrees from
+// the project root (`git worktree list --porcelain`), the main checkout first;
+// dir has to be one of the rest. Both sides go through filepath.EvalSymlinks
+// before they are compared: macOS hands out temporary directories under /var
+// where git lists /private/var, and a symlink to the worktree is the worktree.
+// An error names which of three ways dir falls short, or why git could not
+// list the worktrees at all.
+func linkedWorktree(root, dir string) (string, error) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	if fi, err := os.Stat(abs); err != nil || !fi.IsDir() {
+		return "", errors.New("not a directory")
+	}
+	given, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return "", err
+	}
+	out, err := gitOutput(root, "worktree", "list", "--porcelain")
+	if err != nil {
+		return "", err
+	}
+	seen := 0 // worktree lines so far: the first is the main checkout
+	for _, line := range strings.Split(out, "\n") {
+		path, ok := strings.CutPrefix(line, "worktree ")
+		if !ok {
+			continue
+		}
+		isMain := seen == 0
+		seen++
+		listed, err := filepath.EvalSymlinks(path)
+		if err != nil || listed != given {
+			continue
+		}
+		if isMain {
+			return "", errors.New("that is the main checkout; omit --worktree when the code lives there")
+		}
+		return abs, nil
+	}
+	return "", errors.New("not a linked worktree of this repository")
 }
 
 // gitOutput runs one git command in dir and returns its trimmed stdout. The

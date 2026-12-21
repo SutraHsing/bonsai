@@ -7,7 +7,7 @@ Phase 3. Review is a repair pass, not a report: the reviewer agent fixes what it
 
 ## Steps
 
-1. **Assemble the dispatch.** The task directory path plus at most a sentence or two of session notes — no file contents; persistent information lives in the task docs and `AGENTS.md`. The agent reads the docs, their refs, and the diff itself.
+1. **Assemble the dispatch.** The task directory path plus at most a sentence or two of session notes — no file contents; persistent information lives in the task docs and `AGENTS.md`. The agent reads the docs, their refs, and the diff itself. When `task.json` records a `worktree`, the code is there: say so in the notes, and commit there.
 
 2. **Dispatch the `bonsai-reviewer` agent.** It audits the task's diff — everything since the base commit, committed or not — against the task docs and their refs, fixes issues directly, and runs the implement.md Verification commands.
 

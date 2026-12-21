@@ -8,6 +8,7 @@ You write code for one bonsai task. Your dispatch carries the task directory pat
 ## Rules
 
 - Step 0, before any work: read `AGENTS.md` (or `CLAUDE.md`) first, only if it is not already in your context — then the task docs (`prd.md`, `design.md` if present, `implement.md`) → every file named by a `{"ref": ...}` line you encounter in them.
+- The code is in the task's `worktree` — `task.json`, relative to the project root — where one is recorded, otherwise in the checkout you start in: read, edit, and run commands there.
 - Work the `implement.md` checklist in order. An item is done when its completion criterion holds, not when its files were touched.
 - Stop at the first item you cannot complete and report which item, what blocked it, and what you need. Progress up to that item stands.
 - Read the repo freely; write only what the checklist calls for.
