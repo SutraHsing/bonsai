@@ -1,0 +1,8 @@
+{
+  "status": "finished",
+  "title": "Fence inline refs in code blocks when previewing markdown",
+  "base": "7985a8c9d72d4ee10b7cb9489dc988c0628f3915",
+  "branch": "12-21-fenced-refs",
+  "worktree": "../bonsai-worktrees/12-21-fenced-refs",
+  "finishedAt": "2026-12-21T20:53:21+08:00"
+}

@@ -50,8 +50,8 @@ func addTask(t *testing.T, s *Store, name, status string, files map[string]strin
 // gateFiles satisfies the planning→coding gate: prd and implement each
 // hold an inline ref whose file part exists in the store root.
 var gateFiles = map[string]string{
-	"prd.md":       "# PRD\n\n```ref\n{\"ref\": \"docs/anchor.md\"}\n```\n",
-	"implement.md": "# Implement\n\n```ref\n{\"ref\": \"internal/task/task.go\", \"reason\": \"status constants\"}\n```\n",
+	"prd.md":       "# PRD\n{\"ref\": \"docs/anchor.md\"}\n",
+	"implement.md": "# Implement\n{\"ref\": \"internal/task/task.go\", \"reason\": \"status constants\"}\n",
 }
 
 // gitRoot turns root into a git repository on main with one commit — what
@@ -179,12 +179,12 @@ func TestPlanningGate(t *testing.T) {
 	}{
 		{
 			"missing prd.md",
-			map[string]string{"implement.md": "```ref\n{\"ref\": \"docs/anchor.md\"}\n```\n"},
+			map[string]string{"implement.md": "{\"ref\": \"docs/anchor.md\"}\n"},
 			"prd.md",
 		},
 		{
 			"missing implement.md",
-			map[string]string{"prd.md": "```ref\n{\"ref\": \"docs/anchor.md\"}\n```\n"},
+			map[string]string{"prd.md": "{\"ref\": \"docs/anchor.md\"}\n"},
 			"implement.md",
 		},
 		{
@@ -195,18 +195,18 @@ func TestPlanningGate(t *testing.T) {
 		{
 			"ref path missing from the root",
 			map[string]string{
-				"prd.md":       "```ref\n{\"ref\": \"docs/anchor.md\"}\n```\n",
-				"implement.md": "```ref\n{\"ref\": \"docs/gone.md\"}\n```\n",
+				"prd.md":       "{\"ref\": \"docs/anchor.md\"}\n",
+				"implement.md": "{\"ref\": \"docs/gone.md\"}\n",
 			},
 			"missing ref path docs/gone.md",
 		},
 		{
 			"malformed ref line",
 			map[string]string{
-				"prd.md":       "# PRD\n```ref\n{\"ref\": \"docs/anchor.md\"\n```\n",
-				"implement.md": "```ref\n{\"ref\": \"docs/anchor.md\"}\n```\n",
+				"prd.md":       "{\"ref\": \"docs/anchor.md\"\n",
+				"implement.md": "{\"ref\": \"docs/anchor.md\"}\n",
 			},
-			"prd.md:3",
+			"prd.md:1",
 		},
 		{
 			"gates satisfied",

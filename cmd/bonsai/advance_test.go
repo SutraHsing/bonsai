@@ -64,7 +64,7 @@ func planTask(t *testing.T, slug, title string) string {
 	t.Helper()
 	dir := newTask(t, slug, title)
 	for file, content := range map[string]string{
-		"prd.md":       "# PRD\n```ref\n{\"ref\": \"README.md\"}\n```\n",
+		"prd.md":       "# PRD\n{\"ref\": \"README.md\"}\n",
 		"implement.md": "# Implement\n",
 	} {
 		if err := os.WriteFile(filepath.Join(".bonsai", "tasks", dir, file), []byte(content), 0o644); err != nil {

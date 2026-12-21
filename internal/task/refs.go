@@ -26,14 +26,11 @@ type Ref struct {
 // skipped.
 var docs = []string{"prd.md", "design.md", "implement.md"}
 
-// ExtractRefs collects the inline refs from a task directory's docs. Live
-// refs sit inside ```ref fenced blocks: a block opens with a line whose
-// trimmed text is ```ref and closes at the next line starting with ```
-// (or runs to end of file). Each non-empty line in the block is one JSON
-// object starting with `{"ref":`; leading whitespace is allowed, blank
-// lines are ignored, and any other line is an error naming doc:line. Every
-// other fence and everything outside a ref block is skipped, so grammar
-// examples stay examples.
+// ExtractRefs collects the inline refs from a task directory's docs. A ref
+// line stands alone (leading whitespace allowed), starts with `{"ref":`, and
+// parses as a JSON object; a line that starts that way and fails to parse is
+// an error naming doc:line. Lines inside fenced code blocks are skipped, so
+// grammar examples stay examples.
 func ExtractRefs(dir string) ([]Ref, error) {
 	var refs []Ref
 	for _, doc := range docs {
@@ -54,28 +51,19 @@ func ExtractRefs(dir string) ([]Ref, error) {
 	return refs, nil
 }
 
-// scanDoc extracts one doc's refs from its ```ref blocks, toggling fence
-// state on lines starting with ```.
+// scanDoc extracts one doc's ref lines, toggling fence state on ``` lines.
 func scanDoc(doc string, r io.Reader) ([]Ref, error) {
 	var refs []Ref
-	inFence, inRef := false, false
+	inFence := false
 	sc := bufio.NewScanner(r)
 	for lineno := 1; sc.Scan(); lineno++ {
 		line := strings.TrimSpace(sc.Text())
 		if strings.HasPrefix(line, "```") {
-			if inFence {
-				inFence, inRef = false, false
-			} else {
-				inFence = true
-				inRef = line == "```ref"
-			}
+			inFence = !inFence
 			continue
 		}
-		if !inRef || line == "" {
+		if inFence || !strings.HasPrefix(line, `{"ref":`) {
 			continue
-		}
-		if !strings.HasPrefix(line, `{"ref":`) {
-			return nil, fmt.Errorf("%s:%d: not a ref object: %s", doc, lineno, line)
 		}
 		var obj struct {
 			Ref    string `json:"ref"`
