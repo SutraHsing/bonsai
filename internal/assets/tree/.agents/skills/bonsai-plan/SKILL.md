@@ -13,13 +13,14 @@ Phase 1 of the workflow, entered with the session task open in `planning` — wi
 
 3. **Write `implement.md`.** Write each check, and each verbatim text, once: an ordered checklist whose items say what to change — the verbatim text lives here when there is no `design.md` — and name as their completion criterion the acceptance criterion or Verification line they fulfil, with a check of their own only where neither covers it; a **Verification** section holding the commands that keep the project as a whole true — build, tests, format, generated files — and ending with a line that sends the reader to each acceptance criterion of `prd.md`; a **Rollback** section with how to undo each step; a **Dispatcher notes** section for what the dispatcher decides and does along the way.
 
-4. **Embed refs beside the prose.** Where the docs lean on knowledge that already exists, anchor it with a ref line next to that prose:
+4. **Embed refs beside the prose.** Where the docs lean on knowledge that already exists, anchor it with a ref block next to that prose:
 
-   ```json
+   ```ref
    {"ref": "internal/task/store.go#Store.Resolve", "reason": "task store the new command extends"}
+   {"ref": "cmd/bonsai/main.go#runRefs"}
    ```
 
-   The line stands alone (leading whitespace allowed) and must parse as JSON. `ref` is a repo-relative path plus optional `#fragment`; `reason` only when the prose alone doesn't carry why. A fragment names a symbol for code or a heading anchor for markdown; `#L23` line numbers are a discouraged fallback — they drift. Only the file part is machine-checked. Refs feed both workers — the coder builds against them, the reviewer checks against them — so a file neither consumes is a ref to delete.
+   A live ref lives only inside a fenced block opened by a line reading ```` ```ref ```` and closed by ```` ``` ````; each non-empty line is one JSON object (leading whitespace allowed, blank lines ignored) and must be a valid ref, while other fences and text outside a ref block are not extracted. `ref` is a repo-relative path plus optional `#fragment`; `reason` only when the prose alone doesn't carry why. A fragment names a symbol for code or a heading anchor for markdown; `#L23` line numbers are a discouraged fallback — they drift. Only the file part is machine-checked. Refs feed both workers — the coder builds against them, the reviewer checks against them — so a file neither consumes is a ref to delete.
 
 5. **Review the docs where the process line says so.** `doc review` at `dispatch`: dispatch the `bonsai-doc-reviewer` agent with the pointer dispatch, the task directory path plus at most a sentence or two of session notes; weigh each finding it returns, fix what holds, and read the edited docs once more yourself. At `skipped`, carry on.
 
