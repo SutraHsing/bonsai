@@ -10,10 +10,12 @@ import (
 )
 
 // The platforms a binding record's file name is prefixed with; an
-// unidentified harness gets no prefix.
+// unidentified harness gets no prefix. PlatformMCode is exported for
+// cmd/bonsai, which formats the hook's output by platform.
 const (
 	platformClaude = "claude"
 	platformZCode  = "zcode"
+	PlatformMCode  = "mcode"
 )
 
 // SessionIdentity reads the session id and its platform from the harness
@@ -21,11 +23,19 @@ const (
 // is told first and only then is its own variable read: a Claude Code started
 // from a ZCode session inherits ZCode's CLAUDE_SESSION_ID, so two different
 // ids sit side by side, and reading CLAUDE_SESSION_ID first would bind the
-// Claude Code session to the ZCode id.
+// Claude Code session to the ZCode id. MCode comes before ZCODE_SESSION_ID
+// for the same reason: an MCode session started inside ZCode inherits ZCode's
+// id, and binding the MCode session to it would tie it to the outer session.
 //
 //	CLAUDECODE set        Claude Code, CLAUDE_CODE_SESSION_ID, platform claude
+//	else MCode flag set   MCode, no id, platform mcode
 //	else ZCODE_SESSION_ID ZCode, that value, platform zcode
 //	else CLAUDE_SESSION_ID — no prefix
+//
+// MCode's flags are MCODE_APP_SCHEME (in its shell), MINIMAX_HOOKS_DIR and
+// MINIMAX_PROJECT_DIR (in its hook subprocess): any one non-empty identifies
+// MCode, and none carries a session id — MCode has no session-id environment
+// variable, its id comes from the hook's stdin or --session.
 //
 // An id outside the whitelist voids its source, platform included: both come
 // back empty rather than fall through to the next harness's variable.
@@ -33,6 +43,8 @@ func SessionIdentity(getenv func(string) string) (id, platform string) {
 	switch {
 	case getenv("CLAUDECODE") != "":
 		return takeSessionID(getenv("CLAUDE_CODE_SESSION_ID"), platformClaude)
+	case getenv("MCODE_APP_SCHEME") != "" || getenv("MINIMAX_HOOKS_DIR") != "" || getenv("MINIMAX_PROJECT_DIR") != "":
+		return "", PlatformMCode
 	case getenv("ZCODE_SESSION_ID") != "":
 		return takeSessionID(getenv("ZCODE_SESSION_ID"), platformZCode)
 	default:
@@ -53,10 +65,13 @@ func takeSessionID(id, platform string) (string, string) {
 // malformed) voids only its own source, so a broken source cannot shadow a
 // good one; none valid is no session, both empty.
 //
-// envID and envPlatform are SessionIdentity's. The prefix is the environment's
-// platform, and only when the chosen id is the environment's own: an id from
-// another source says nothing about which harness runs the session, so its
-// record is written without one — and found again through the candidate names.
+// envID and envPlatform are SessionIdentity's. On MCode the prefix is always
+// mcode: MCode exports no session id, so the chosen id can only come from the
+// hook's stdin or --session and never equals the always-empty envID. On the
+// other platforms the prefix is the environment's platform, and only when the
+// chosen id is the environment's own: an id from another source says nothing
+// about which harness runs the session, so its record is written without one
+// — and found again through the candidate names.
 func ResolveSession(envID, envPlatform string, sources ...string) (id, prefix string) {
 	for _, src := range sources {
 		if validSessionID(src) {
@@ -64,7 +79,13 @@ func ResolveSession(envID, envPlatform string, sources ...string) (id, prefix st
 			break
 		}
 	}
-	if id != "" && id == envID {
+	if id == "" {
+		return "", ""
+	}
+	if envPlatform == PlatformMCode {
+		return id, PlatformMCode
+	}
+	if id == envID {
 		prefix = envPlatform
 	}
 	return id, prefix
@@ -122,14 +143,19 @@ func sessionFile(prefix, id string) string {
 }
 
 // bindingNames lists the names a session's record may have: the exact one
-// first, then the other two of <id>.json, zcode-<id>.json, claude-<id>.json.
-// bind and the hook can disagree about the platform (an id picked from stdin
-// carries no prefix; bind's comes from the environment), and the record has
-// to be found either way. The names are spelled out rather than matched by
-// suffix: a -<id>.json glob would also catch zcode-a-<id>.json.
+// first, then the others of <id>.json, zcode-<id>.json, claude-<id>.json,
+// mcode-<id>.json. bind and the hook can disagree about the platform (an id
+// picked from stdin carries no prefix; bind's comes from the environment), and
+// the record has to be found either way. The names are spelled out rather
+// than matched by suffix: a -<id>.json glob would also catch zcode-a-<id>.json.
 func bindingNames(prefix, id string) []string {
 	names := []string{sessionFile(prefix, id)}
-	for _, candidate := range []string{id + ".json", platformZCode + "-" + id + ".json", platformClaude + "-" + id + ".json"} {
+	for _, candidate := range []string{
+		id + ".json",
+		platformZCode + "-" + id + ".json",
+		platformClaude + "-" + id + ".json",
+		PlatformMCode + "-" + id + ".json",
+	} {
 		if candidate != names[0] {
 			names = append(names, candidate)
 		}

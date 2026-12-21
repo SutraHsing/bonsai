@@ -47,11 +47,26 @@ func TestRunInitOutput(t *testing.T) {
 	if !strings.Contains(out, "version "+version) {
 		t.Errorf("output should report version %q:\n%s", version, out)
 	}
-	if !strings.Contains(out, "platforms: claude, opencode, codex, zcode") {
+	if !strings.Contains(out, "platforms: claude, opencode, codex, zcode, mcode") {
 		t.Errorf("output should report the selected platforms:\n%s", out)
 	}
 	if plat, restart := strings.Index(out, "platforms:"), strings.Index(out, "Restart"); plat < 0 || restart < 0 || plat > restart {
 		t.Errorf("platforms line should come before the restart hint:\n%s", out)
+	}
+	if !strings.Contains(out, "MCode needs this project's hook turned on: Settings → Hooks → Project") {
+		t.Errorf("all-platform init should carry the MCode trust line:\n%s", out)
+	}
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{".claude/settings.json", ".zcode/config.json", ".minimax/hooks.json"} {
+		if !pathExists(t, dir, rel) {
+			t.Errorf("all-platform init missing %s", rel)
+		}
+	}
+	if m := readTestManifest(t, dir); !reflect.DeepEqual(m.Hooks, []string{"claude", "zcode", "mcode"}) {
+		t.Errorf("manifest hooks = %v, want [claude zcode mcode]", m.Hooks)
 	}
 	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	last := lines[len(lines)-1]
@@ -129,6 +144,7 @@ func TestRunUpdateConflictExit(t *testing.T) {
 type testManifest struct {
 	Version   string   `json:"version"`
 	Platforms []string `json:"platforms"`
+	Hooks     []string `json:"hooks"`
 	Files     []struct {
 		Path   string `json:"path"`
 		SHA256 string `json:"sha256"`
@@ -209,7 +225,7 @@ func TestRunInitPlatformFlags(t *testing.T) {
 					t.Errorf("missing %s", rel)
 				}
 			}
-			for _, rel := range []string{".claude", "CLAUDE.md", ".zcode"} {
+			for _, rel := range []string{".claude", "CLAUDE.md", ".zcode", ".minimax"} {
 				if pathExists(t, dir, rel) {
 					t.Errorf("%s should not exist", rel)
 				}
@@ -237,11 +253,11 @@ func TestRunInitPlatformFlags(t *testing.T) {
 		if err != nil {
 			t.Fatalf("runInit: %v", err)
 		}
-		if !strings.Contains(out, "platforms: claude, opencode, codex, zcode") {
+		if !strings.Contains(out, "platforms: claude, opencode, codex, zcode, mcode") {
 			t.Errorf("output should report all platforms:\n%s", out)
 		}
 		m := readTestManifest(t, dir)
-		if want := []string{"claude", "opencode", "codex", "zcode"}; !reflect.DeepEqual(m.Platforms, want) {
+		if want := []string{"claude", "opencode", "codex", "zcode", "mcode"}; !reflect.DeepEqual(m.Platforms, want) {
 			t.Errorf("manifest platforms = %v, want %v", m.Platforms, want)
 		}
 		if len(m.Files) != 20 {
@@ -249,6 +265,14 @@ func TestRunInitPlatformFlags(t *testing.T) {
 		}
 		if !pathExists(t, dir, "CLAUDE.md") || !pathExists(t, dir, ".zcode/agents/bonsai-coder.md") {
 			t.Error("all should install CLAUDE.md and the zcode files")
+		}
+		for _, rel := range []string{".claude/settings.json", ".zcode/config.json", ".minimax/hooks.json"} {
+			if !pathExists(t, dir, rel) {
+				t.Errorf("all should register the hook in %s", rel)
+			}
+		}
+		if want := []string{"claude", "zcode", "mcode"}; !reflect.DeepEqual(m.Hooks, want) {
+			t.Errorf("manifest hooks = %v, want %v", m.Hooks, want)
 		}
 	})
 }
@@ -262,7 +286,7 @@ func TestRunInitPlatformFlagInvalid(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "mystery") {
 		t.Fatalf("error = %v, want the unknown platform named", err)
 	}
-	for _, id := range []string{"claude", "opencode", "codex", "zcode"} {
+	for _, id := range []string{"claude", "opencode", "codex", "zcode", "mcode"} {
 		if !strings.Contains(err.Error(), id) {
 			t.Errorf("error %q should list valid platform ID %s", err, id)
 		}
@@ -282,8 +306,9 @@ func TestRunInitInteractive(t *testing.T) {
 		wantPlatforms []string
 		wantOutput    []string
 	}{
-		{"empty line selects all", "\n", []string{"claude", "opencode", "codex", "zcode"}, []string{"1) claude", "2) opencode", "Platforms [all]:"}},
+		{"empty line selects all", "\n", []string{"claude", "opencode", "codex", "zcode", "mcode"}, []string{"1) claude", "2) opencode", "5) mcode (MCode)", "Platforms [all]:"}},
 		{"number selects opencode", "2\n", []string{"opencode"}, nil},
+		{"number selects mcode", "5\n", []string{"mcode"}, nil},
 		{"id selects opencode", "opencode\n", []string{"opencode"}, nil},
 		{"no trailing newline", "2", []string{"opencode"}, nil},
 	}
@@ -310,7 +335,7 @@ func TestRunInitInteractive(t *testing.T) {
 				if !pathExists(t, dir, ".opencode/agents/bonsai-coder.md") {
 					t.Error("opencode selection should install its agents")
 				}
-				for _, rel := range []string{".claude", "CLAUDE.md", ".codex", ".zcode"} {
+				for _, rel := range []string{".claude", "CLAUDE.md", ".codex", ".zcode", ".minimax"} {
 					if pathExists(t, dir, rel) {
 						t.Errorf("%s should not exist for opencode only", rel)
 					}
@@ -329,8 +354,38 @@ func TestRunInitInteractiveEOF(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "--platform") {
 		t.Fatalf("error = %v, want a hint to pass --platform", err)
 	}
+	if err == nil || !strings.Contains(err.Error(), ",mcode") {
+		t.Errorf("error = %v, want the valid platform list to include mcode", err)
+	}
 	if pathExists(t, dir, ".bonsai") {
 		t.Error("empty stdin should not install anything")
+	}
+
+	// A line of separators only is no selection either.
+	_, err = captureStdout(t, func() error {
+		return runInitWith(nil, strings.NewReader(" , \n"))
+	})
+	if err == nil || !strings.Contains(err.Error(), ",mcode") {
+		t.Errorf("separator-only input error = %v, want the no platform selected message naming mcode", err)
+	}
+	if pathExists(t, dir, ".bonsai") {
+		t.Error("no selection should not install anything")
+	}
+}
+
+// TestRunInitInteractiveOutOfRange pins the menu bounds: a number past the
+// last platform names the range and every valid ID, mcode included.
+func TestRunInitInteractiveOutOfRange(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	_, err := captureStdout(t, func() error {
+		return runInitWith(nil, strings.NewReader("6\n"))
+	})
+	if err == nil || !strings.Contains(err.Error(), `invalid platform number "6"`) || !strings.Contains(err.Error(), "1-5") || !strings.Contains(err.Error(), "mcode") {
+		t.Fatalf("error = %v, want the out-of-range message with 1-5 and mcode", err)
+	}
+	if pathExists(t, dir, ".bonsai") {
+		t.Error("an invalid choice should not install anything")
 	}
 }
 

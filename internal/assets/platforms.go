@@ -13,10 +13,11 @@ const (
 	PlatformOpenCode Platform = "opencode"
 	PlatformCodex    Platform = "codex"
 	PlatformZCode    Platform = "zcode"
+	PlatformMCode    Platform = "mcode"
 )
 
 // AllPlatforms are the supported platforms in canonical order.
-var AllPlatforms = []Platform{PlatformClaude, PlatformOpenCode, PlatformCodex, PlatformZCode}
+var AllPlatforms = []Platform{PlatformClaude, PlatformOpenCode, PlatformCodex, PlatformZCode, PlatformMCode}
 
 func knownPlatform(p Platform) bool {
 	for _, q := range AllPlatforms {

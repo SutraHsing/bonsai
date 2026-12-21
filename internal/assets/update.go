@@ -28,8 +28,9 @@ import (
 // reporting it — and --force removes it — until resolved.
 //
 // The SessionStart hook is registered in each selected platform's config
-// (.claude/settings.json, .zcode/config.json): shared configs edited in
-// place, not whole-file assets, so they are neither hashed nor among the
+// (.claude/settings.json, .zcode/config.json, .minimax/hooks.json): shared
+// configs edited in place, not whole-file assets, so they are neither hashed
+// nor among the
 // files. The manifest's hooks list is what tells update an entry went
 // missing — removed by hand, it is a conflict kept unregistered until forced,
 // like a kept file, and the record stays for as long. Deselecting a platform

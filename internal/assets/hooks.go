@@ -19,6 +19,12 @@ const ZCodeConfig = ".zcode/config.json"
 // root: where the SessionStart hook is registered.
 const ClaudeConfig = ".claude/settings.json"
 
+// MCodeConfig is MiniMax Code's project hook configuration, relative to the
+// project root: where the SessionStart hook is registered. Project files
+// ignore an enabled switch — MCode turns the project's hooks on by hand in
+// its settings — so registering writes none and leaves any existing one as found.
+const MCodeConfig = ".minimax/hooks.json"
+
 // HookCommand is how the CLI runs the SessionStart hook.
 const HookCommand = "bonsai hook session-start"
 
@@ -74,6 +80,12 @@ func hookSpecFor(p Platform) (spec hookSpec, ok bool) {
 			parents:  []string{"hooks", "events"},
 			process:  true,
 		}, true
+	case PlatformMCode:
+		return hookSpec{
+			platform: PlatformMCode,
+			file:     MCodeConfig,
+			parents:  []string{"hooks"},
+		}, true
 	}
 	return hookSpec{}, false
 }
@@ -100,8 +112,10 @@ func hookSpecs(platforms []Platform) []hookSpec {
 // a "enabled": false on it is the user's persistent off switch, not a
 // conflict to repair. ZCode's hooks.enabled turns true only where absent;
 // Claude Code's disableAllHooks is never written and only reported when
-// already true. A file needing no change is not written; one that is not the
-// shape the hook needs is an error, and nothing is written.
+// already true. MCode's project file ignores enabled, so nothing is written
+// for it and no note is produced. A file needing no change is not written;
+// one that is not the shape the hook needs is an error, and nothing is
+// written.
 func RegisterHook(dir string, p Platform) (HookResult, error) {
 	spec, ok := hookSpecFor(p)
 	if !ok {
@@ -299,7 +313,9 @@ func (c *hookConfig) hasHook() bool {
 // For ZCode, hooks.enabled turns true only where absent — false is the user's
 // standing decision — and the notes say what that means for the other hooks.
 // For Claude Code, the root's disableAllHooks is never written and reported
-// only when already true.
+// only when already true. For MCode, no global switch is written or reported:
+// its project file ignores enabled and the switch is turned on in MCode's own
+// settings.
 func (c *hookConfig) add() (added bool, notes []string) {
 	container := c.ensureParents()
 	others := c.otherEntries() // counted before ours is in the tree

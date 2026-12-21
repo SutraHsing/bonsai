@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -13,12 +14,19 @@ import (
 )
 
 // sessionVars are the harness's session variables, which go test inherits
-// inside a ZCode or Claude Code session — plus Claude Code's project anchor,
+// inside a ZCode, Claude Code, or MCode session — plus the project anchors,
 // which would otherwise steer the hook to the enclosing project; every "no
-// session" or "no project root" assertion clears them all first.
-var sessionVars = []string{"ZCODE_SESSION_ID", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDECODE", "CLAUDE_PROJECT_DIR"}
+// session" or "no project root" assertion clears them all first. MCode's Bash
+// shell carries MCODE_APP_SCHEME and its hook subprocess MINIMAX_HOOKS_DIR and
+// MINIMAX_PROJECT_DIR; leaving them set would send the old tests into the
+// plain-text output and mcode-prefix branches and fail them.
+var sessionVars = []string{
+	"ZCODE_SESSION_ID", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDECODE",
+	"MCODE_APP_SCHEME", "MINIMAX_HOOKS_DIR", "MINIMAX_PROJECT_DIR",
+	"CLAUDE_PROJECT_DIR",
+}
 
-// noSession empties the session variables and the project anchor for the test.
+// noSession empties the session variables and the project anchors for the test.
 func noSession(t *testing.T) {
 	t.Helper()
 	for _, key := range sessionVars {
@@ -678,6 +686,141 @@ func TestRunUpdateHookTrustLineClaude(t *testing.T) {
 	}
 }
 
+// TestRunInitHookTrustLineMCode covers MCode's trust line: init says the
+// project hook has to be turned on in MCode's settings, once, after notes and
+// before the restart hint — and all three hook platforms come in canonical
+// order.
+func TestRunInitHookTrustLineMCode(t *testing.T) {
+	mcodeLine := hookTrustLine(assets.PlatformMCode)
+	claudeLine, zcodeLine := hookTrustLine(assets.PlatformClaude), hookTrustLine(assets.PlatformZCode)
+
+	t.Run("mcode selected", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		out, err := captureStdout(t, func() error {
+			return runInitWith([]string{"--platform", "mcode"}, strings.NewReader(""))
+		})
+		if err != nil {
+			t.Fatalf("init: %v", err)
+		}
+		if n := strings.Count(out, mcodeLine); n != 1 {
+			t.Errorf("%d mcode trust lines, want 1:\n%s", n, out)
+		}
+		if strings.Contains(out, claudeLine) || strings.Contains(out, zcodeLine) {
+			t.Errorf("init without claude or zcode promised their trust lines:\n%s", out)
+		}
+		if trust, restart := strings.Index(out, mcodeLine), strings.Index(out, "Restart the session"); trust < 0 || restart < trust {
+			t.Errorf("the trust line should come before the restart hint:\n%s", out)
+		}
+	})
+
+	t.Run("all selected: claude, zcode, mcode", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		out, err := captureStdout(t, func() error {
+			return runInitWith([]string{"--platform", "all"}, strings.NewReader(""))
+		})
+		if err != nil {
+			t.Fatalf("init: %v", err)
+		}
+		claude, zcode, mcode := strings.Index(out, claudeLine), strings.Index(out, zcodeLine), strings.Index(out, mcodeLine)
+		if claude < 0 || zcode < claude || mcode < zcode {
+			t.Errorf("want the claude, zcode, then mcode trust lines:\n%s", out)
+		}
+	})
+
+	t.Run("mcode not selected", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		out, err := captureStdout(t, func() error {
+			return runInitWith([]string{"--platform", "claude,codex"}, strings.NewReader(""))
+		})
+		if err != nil {
+			t.Fatalf("init: %v", err)
+		}
+		if strings.Contains(out, mcodeLine) {
+			t.Errorf("init without mcode promised an MCode hook request:\n%s", out)
+		}
+	})
+}
+
+// TestRunUpdateHookTrustLineMCode covers update's side for MCode: the trust
+// line only when this pass wrote the entry — not on a clean pass, not on a
+// conflict, where the summary stays the last line; yes once --force puts the
+// entry back.
+func TestRunUpdateHookTrustLineMCode(t *testing.T) {
+	mcodeLine := hookTrustLine(assets.PlatformMCode)
+	t.Chdir(t.TempDir())
+	if _, err := captureStdout(t, func() error {
+		return runInitWith([]string{"--platform", "mcode"}, strings.NewReader(""))
+	}); err != nil {
+		t.Fatalf("init: %v", err)
+	}
+
+	out, err := captureStdout(t, func() error { return run([]string{"update"}) })
+	if err != nil {
+		t.Fatalf("clean update: %v", err)
+	}
+	if strings.Contains(out, mcodeLine) {
+		t.Errorf("a clean update promised a trust request:\n%s", out)
+	}
+
+	if err := os.WriteFile(filepath.Join(".minimax", "hooks.json"), []byte(`{"hooks":{"SessionStart":[]}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err = captureStdout(t, func() error { return run([]string{"update"}) })
+	var ec *exitError
+	if !errors.As(err, &ec) || ec.code != 1 {
+		t.Fatalf("update over a removed entry = %v, want exit code 1", err)
+	}
+	if strings.Contains(out, mcodeLine) {
+		t.Errorf("a conflicted update promised a trust request:\n%s", out)
+	}
+	if last := out[strings.LastIndex(strings.TrimSuffix(out, "\n"), "\n")+1:]; last != "1 conflict (use --force to overwrite): .minimax/hooks.json\n" {
+		t.Errorf("last line = %q, want the conflict summary", last)
+	}
+
+	out, err = captureStdout(t, func() error { return run([]string{"update", "--force"}) })
+	if err != nil {
+		t.Fatalf("update --force: %v", err)
+	}
+	if !strings.Contains(out, mcodeLine) {
+		t.Errorf("update --force wrote the entry without asking for MCode's hook to be turned on:\n%s", out)
+	}
+}
+
+// TestRunUpdateMCodeToClaude covers switching platforms through update:
+// --platform claude takes the mcode entry back out, stops recording mcode in
+// the manifest, and writes .claude/settings.json.
+func TestRunUpdateMCodeToClaude(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if _, err := captureStdout(t, func() error {
+		return runInitWith([]string{"--platform", "mcode"}, strings.NewReader(""))
+	}); err != nil {
+		t.Fatalf("init: %v", err)
+	}
+
+	out, err := captureStdout(t, func() error {
+		return run([]string{"update", "--platform", "claude"})
+	})
+	if err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	if !strings.Contains(out, "platforms: claude") {
+		t.Errorf("update output should report claude only:\n%s", out)
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, ".minimax", "hooks.json")); err != nil {
+		t.Fatal(err)
+	} else if strings.Contains(string(data), "bonsai hook session-start") {
+		t.Errorf(".minimax/hooks.json still carries the mcode entry:\n%s", data)
+	}
+	if !pathExists(t, dir, ".claude/settings.json") {
+		t.Error("update --platform claude should write .claude/settings.json")
+	}
+	m := readTestManifest(t, dir)
+	if want := []string{"claude"}; !reflect.DeepEqual(m.Platforms, want) || !reflect.DeepEqual(m.Hooks, want) {
+		t.Errorf("manifest platforms/hooks = %v/%v, want %v/%v", m.Platforms, m.Hooks, want, want)
+	}
+}
+
 // TestHookSessionStartProjectAnchor covers CLAUDE_PROJECT_DIR: Claude Code's
 // hook runs in the session's current directory, which can drift into a task
 // worktree holding its own .bonsai/ but no tasks or session records — so the
@@ -773,4 +916,231 @@ func TestHookSessionStartProjectAnchor(t *testing.T) {
 			t.Errorf("CLAUDE_PROJECT_DIR leaked into task new: created %v", matches)
 		}
 	})
+}
+
+// mcodeHookInput is the SessionStart hook's stdin as MCode sends it: the
+// session id rides stdin, never the environment.
+const mcodeHookInput = `{"source":"startup","hook_event_name":"SessionStart","session_id":"mvs_demo"}`
+
+// TestHookSessionStartMCodePlainText covers MCode's hook output: the bound
+// task comes back as one plain-text line with no JSON envelope, an error line
+// takes the same plain form, and a project with no tasks says nothing.
+func TestHookSessionStartMCodePlainText(t *testing.T) {
+	noSession(t)
+	t.Setenv("MCODE_APP_SCHEME", "minimax-cn")
+	chdirProject(t)
+	dir := newTask(t, "demo", "Demo")
+	bindTask(t, dir+" -> session mvs_demo\n", "--session", "mvs_demo", "demo")
+	want := "[bonsai] session task: " + dir + " (planning) → bonsai-plan\n"
+
+	stdout, stderr, err := captureOutput(t, withStdin(strings.NewReader(mcodeHookInput)))
+	if err != nil || stderr != "" {
+		t.Fatalf("hook = %v, stderr %q; want exit 0 and nothing on stderr", err, stderr)
+	}
+	if stdout != want {
+		t.Errorf("hook stdout = %q, want %q", stdout, want)
+	}
+	if strings.Contains(stdout, "{") {
+		t.Errorf("mcode hook stdout carries JSON: %q", stdout)
+	}
+
+	// The id from --session instead of stdin gets the same plain line.
+	stdout, stderr, err = captureOutput(t, func() error {
+		return runSessionStartHook([]string{"--session", "mvs_demo"}, strings.NewReader(""))
+	})
+	if err != nil || stderr != "" || stdout != want {
+		t.Errorf("hook --session = %q, %q, %v; want %q", stdout, stderr, err, want)
+	}
+
+	t.Run("no tasks: silence and exit 0", func(t *testing.T) {
+		noSession(t)
+		t.Setenv("MCODE_APP_SCHEME", "minimax-cn")
+		chdirProject(t)
+		stdout, stderr, err := captureOutput(t, withStdin(strings.NewReader(mcodeHookInput)))
+		if err != nil || stdout != "" || stderr != "" {
+			t.Errorf("hook = %q, %q, %v; want silence and exit 0", stdout, stderr, err)
+		}
+	})
+
+	t.Run("error line is plain text", func(t *testing.T) {
+		noSession(t)
+		t.Setenv("MCODE_APP_SCHEME", "minimax-cn")
+		chdirProject(t)
+		broken := filepath.Join(".bonsai", "tasks", "12-20-broken", "task.json")
+		if err := os.MkdirAll(filepath.Dir(broken), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(broken, []byte("{not json"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		stdout, stderr, err := captureOutput(t, withStdin(strings.NewReader(mcodeHookInput)))
+		if err != nil || stderr != "" {
+			t.Fatalf("hook = %v, stderr %q; want exit 0 and nothing on stderr", err, stderr)
+		}
+		line := strings.TrimSuffix(stdout, "\n")
+		if !strings.HasPrefix(line, "[bonsai] hook error: ") || !strings.Contains(line, "task.json") || !strings.HasSuffix(line, " · tell the user") {
+			t.Errorf("hook stdout = %q, want the plain-text error line", stdout)
+		}
+		if !strings.HasSuffix(stdout, "\n") || strings.Count(stdout, "\n") != 1 || strings.Contains(stdout, "{") {
+			t.Errorf("hook stdout = %q, want one plain line with no JSON", stdout)
+		}
+	})
+}
+
+// TestBindMCodePrefixedRecord covers MCode's binding: the id comes from
+// --session and the record carries the mcode prefix; without --session there
+// is no id to bind.
+func TestBindMCodePrefixedRecord(t *testing.T) {
+	noSession(t)
+	t.Setenv("MCODE_APP_SCHEME", "minimax-cn")
+	chdirProject(t)
+	dir := newTask(t, "demo", "Demo")
+
+	bindTask(t, dir+" -> session mvs_demo\n", "--session", "mvs_demo", "demo")
+	data, err := os.ReadFile(filepath.Join(".bonsai", ".runtime", "sessions", "mcode-mvs_demo.json"))
+	if err != nil {
+		t.Fatalf("reading the record: %v", err)
+	}
+	if want := "{\n  \"task\": \"" + dir + "\"\n}\n"; string(data) != want {
+		t.Errorf("record = %q, want %q", data, want)
+	}
+	if _, err := os.Stat(filepath.Join(".bonsai", ".runtime", "sessions", "mvs_demo.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("an unprefixed mvs_demo.json was written, stat err = %v", err)
+	}
+
+	out, err := captureStdout(t, func() error { return run([]string{"task", "bind", "demo"}) })
+	if err == nil || !strings.Contains(err.Error(), "no session id (pass --session <id>)") || out != "" {
+		t.Errorf("bind without a session = %q, %v; want the no session id error", out, err)
+	}
+}
+
+// TestHookSessionStartNonMCodeEnvelope covers the other platforms: with the
+// MCode flags clear, ZCode's or Claude Code's session yields the JSON
+// envelope around the same line.
+func TestHookSessionStartNonMCodeEnvelope(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		env  map[string]string
+	}{
+		{"zcode", map[string]string{"ZCODE_SESSION_ID": "mvs_demo"}},
+		{"claude code", map[string]string{"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "mvs_demo"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			noSession(t)
+			for key, value := range tt.env {
+				t.Setenv(key, value)
+			}
+			chdirProject(t)
+			dir := newTask(t, "demo", "Demo")
+			bindTask(t, dir+" -> session mvs_demo\n", "demo")
+
+			stdout, stderr, err := captureOutput(t, withStdin(strings.NewReader(mcodeHookInput)))
+			if err != nil || stderr != "" {
+				t.Fatalf("hook = %v, stderr %q; want exit 0 and nothing on stderr", err, stderr)
+			}
+			if want := hookJSON("[bonsai] session task: " + dir + " (planning) → bonsai-plan"); stdout != want {
+				t.Errorf("hook stdout = %q\nwant %q", stdout, want)
+			}
+		})
+	}
+}
+
+// TestHookSessionStartMCodeProjectAnchor covers MCode's root anchor:
+// MINIMAX_PROJECT_DIR wins over CLAUDE_PROJECT_DIR and a .bonsai/ decoy in
+// the working directory; with only CLAUDE_PROJECT_DIR set the hook keeps
+// Claude Code's behavior (JSON envelope); when both anchors lead nowhere the
+// current directory is used.
+func TestHookSessionStartMCodeProjectAnchor(t *testing.T) {
+	noSession(t)
+	t.Chdir(t.TempDir())
+	a, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(a, ".bonsai", "tasks"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dir := newTask(t, "demo", "Demo")
+	t.Setenv("MCODE_APP_SCHEME", "minimax-cn")
+	bindTask(t, dir+" -> session mvs_demo\n", "--session", "mvs_demo", "demo")
+	line := "[bonsai] session task: " + dir + " (planning) → bonsai-plan"
+
+	// b stands in for a worktree checkout: a .bonsai/ with the tracked archive
+	// directory but no tasks and no session records.
+	b := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(b, ".bonsai", "tasks", "archive"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(t.TempDir(), "missing")
+
+	// runMCodeHook runs the hook the way MCode's hook subprocess does:
+	// MINIMAX_HOOKS_DIR is set, MCODE_APP_SCHEME is not, and the anchors are
+	// whatever the case supplies.
+	runMCodeHook := func(t *testing.T, cwd string, env map[string]string) (string, string, error) {
+		t.Helper()
+		t.Chdir(cwd)
+		for _, key := range []string{"MCODE_APP_SCHEME", "MINIMAX_HOOKS_DIR", "MINIMAX_PROJECT_DIR", "CLAUDE_PROJECT_DIR"} {
+			t.Setenv(key, "")
+		}
+		t.Setenv("MINIMAX_HOOKS_DIR", filepath.Join(a, ".minimax"))
+		for key, value := range env {
+			t.Setenv(key, value)
+		}
+		return captureOutput(t, withStdin(strings.NewReader(mcodeHookInput)))
+	}
+
+	t.Run("MINIMAX_PROJECT_DIR anchors from a decoy worktree", func(t *testing.T) {
+		stdout, stderr, err := runMCodeHook(t, b, map[string]string{"MINIMAX_PROJECT_DIR": a})
+		if err != nil || stderr != "" || stdout != line+"\n" {
+			t.Errorf("hook = %q, %q, %v; want %q", stdout, stderr, err, line+"\n")
+		}
+	})
+
+	t.Run("MINIMAX_PROJECT_DIR wins over CLAUDE_PROJECT_DIR", func(t *testing.T) {
+		stdout, stderr, err := runMCodeHook(t, b, map[string]string{"MINIMAX_PROJECT_DIR": a, "CLAUDE_PROJECT_DIR": b})
+		if err != nil || stderr != "" || stdout != line+"\n" {
+			t.Errorf("hook = %q, %q, %v; want %q", stdout, stderr, err, line+"\n")
+		}
+	})
+
+	t.Run("only CLAUDE_PROJECT_DIR: Claude Code behavior, JSON envelope", func(t *testing.T) {
+		noSession(t)
+		t.Chdir(b)
+		t.Setenv("CLAUDE_PROJECT_DIR", a)
+		stdout, stderr, err := captureOutput(t, withStdin(strings.NewReader(mcodeHookInput)))
+		if err != nil || stderr != "" {
+			t.Fatalf("hook = %v, stderr %q; want exit 0 and nothing on stderr", err, stderr)
+		}
+		if want := hookJSON(line); stdout != want {
+			t.Errorf("hook stdout = %q\nwant %q", stdout, want)
+		}
+	})
+
+	t.Run("both anchors invalid: falls back to cwd", func(t *testing.T) {
+		stdout, stderr, err := runMCodeHook(t, a, map[string]string{"MINIMAX_PROJECT_DIR": missing, "CLAUDE_PROJECT_DIR": missing})
+		if err != nil || stderr != "" || stdout != line+"\n" {
+			t.Errorf("hook = %q, %q, %v; want %q", stdout, stderr, err, line+"\n")
+		}
+	})
+}
+
+// TestHookSessionStartMCodeCandidateRecord covers the candidate names: a
+// binding kept under mcode-<id>.json is read even when the hook runs with no
+// MCode flag at all, and the output is the JSON envelope of the other
+// platforms.
+func TestHookSessionStartMCodeCandidateRecord(t *testing.T) {
+	noSession(t)
+	t.Setenv("MCODE_APP_SCHEME", "minimax-cn")
+	chdirProject(t)
+	dir := newTask(t, "demo", "Demo")
+	bindTask(t, dir+" -> session mvs_demo\n", "--session", "mvs_demo", "demo")
+
+	noSession(t) // no harness flag: the lookup is unprefixed
+	stdout, stderr, err := captureOutput(t, withStdin(strings.NewReader(mcodeHookInput)))
+	if err != nil || stderr != "" {
+		t.Fatalf("hook = %v, stderr %q; want exit 0 and nothing on stderr", err, stderr)
+	}
+	if want := hookJSON("[bonsai] session task: " + dir + " (planning) → bonsai-plan"); stdout != want {
+		t.Errorf("hook stdout = %q\nwant %q", stdout, want)
+	}
 }

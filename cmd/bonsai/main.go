@@ -60,6 +60,8 @@ func hookTrustLine(p assets.Platform) string {
 		return "Claude Code holds the hook until you accept this workspace's trust prompt; review it with /hooks"
 	case assets.PlatformZCode:
 		return "ZCode will ask you to trust this workspace's hook at the next session start"
+	case assets.PlatformMCode:
+		return "MCode needs this project's hook turned on: Settings → Hooks → Project"
 	}
 	return ""
 }
@@ -109,8 +111,8 @@ func run(args []string) error {
 }
 
 const (
-	initUsage   = "usage: bonsai init [--platform claude,opencode,codex,zcode|all]"
-	updateUsage = "usage: bonsai update [--force] [--platform claude,opencode,codex,zcode|all]"
+	initUsage   = "usage: bonsai init [--platform claude,opencode,codex,zcode,mcode|all]"
+	updateUsage = "usage: bonsai update [--force] [--platform claude,opencode,codex,zcode,mcode|all]"
 )
 
 // platformFlag collects repeated --platform values.
@@ -141,6 +143,8 @@ func platformLabel(p assets.Platform) string {
 		return "Codex"
 	case assets.PlatformZCode:
 		return "ZCode"
+	case assets.PlatformMCode:
+		return "MCode"
 	}
 	return string(p)
 }
@@ -181,7 +185,7 @@ func selectPlatforms(raw []string, stdin io.Reader) ([]assets.Platform, error) {
 	input := strings.TrimSpace(line)
 	if input == "" {
 		if err == io.EOF {
-			return nil, errors.New("no platform selected: pass --platform claude,opencode,codex,zcode or --platform all")
+			return nil, errors.New("no platform selected: pass --platform claude,opencode,codex,zcode,mcode or --platform all")
 		}
 		return assets.ParsePlatforms([]string{"all"})
 	}
@@ -189,13 +193,13 @@ func selectPlatforms(raw []string, stdin io.Reader) ([]assets.Platform, error) {
 		return r == ',' || unicode.IsSpace(r)
 	})
 	if len(tokens) == 0 {
-		return nil, errors.New("no platform selected: pass --platform claude,opencode,codex,zcode or --platform all")
+		return nil, errors.New("no platform selected: pass --platform claude,opencode,codex,zcode,mcode or --platform all")
 	}
 	values := make([]string, 0, len(tokens))
 	for _, tok := range tokens {
 		if n, ok := platformNumber(tok); ok {
 			if n < 1 || n > len(assets.AllPlatforms) {
-				return nil, fmt.Errorf("invalid platform number %q (choose 1-%d or: claude, opencode, codex, zcode)", tok, len(assets.AllPlatforms))
+				return nil, fmt.Errorf("invalid platform number %q (choose 1-%d or: claude, opencode, codex, zcode, mcode)", tok, len(assets.AllPlatforms))
 			}
 			values = append(values, string(assets.AllPlatforms[n-1]))
 			continue
@@ -612,8 +616,9 @@ type sessionStartOutput struct {
 // exits 0. An unexpected error exits 0 as well and is reported on stdout in
 // place of the line, for the agent to pass on: stdout is what the harness
 // reads back from a hook that exits 0 — ZCode, for one, sends that hook's
-// stderr nowhere. Only a usage error, a person typing in a terminal, exits
-// non-zero, through the regular path.
+// stderr nowhere. The line is a bare plain-text line on MCode and the
+// hookSpecificOutput JSON envelope elsewhere. Only a usage error, a person
+// typing in a terminal, exits non-zero, through the regular path.
 //
 // The session id comes from the hook's stdin first, then the environment,
 // then --session; task.ResolveSession takes the first valid one.
@@ -627,15 +632,22 @@ func runSessionStartHook(args []string, stdin io.Reader) error {
 		return errors.New(hookUsage)
 	}
 
-	// Claude Code's hook runs in the session's current directory, which follows
-	// a cd into a task worktree — where a .bonsai/ sits with no tasks or
-	// session records of its own. CLAUDE_PROJECT_DIR anchors the session at
-	// startup and does not drift; fall back to the current directory when it
-	// is unset, missing, or leads nowhere (ZCode sets no such variable).
+	// The hook runs in the session's current directory, which follows a cd
+	// into a task worktree — where a .bonsai/ sits with no tasks or session
+	// records of its own. An anchor names the session's root: MCode sets
+	// MINIMAX_PROJECT_DIR (and CLAUDE_PROJECT_DIR too), Claude Code sets
+	// CLAUDE_PROJECT_DIR, and neither drifts; MINIMAX_PROJECT_DIR is tried
+	// first so the intent is explicit on MCode, then CLAUDE_PROJECT_DIR, then
+	// the current directory when a candidate is unset, missing, or leads
+	// nowhere (ZCode sets no such variable).
 	var root string
-	if dir := os.Getenv("CLAUDE_PROJECT_DIR"); dir != "" {
+	for _, dir := range []string{os.Getenv("MINIMAX_PROJECT_DIR"), os.Getenv("CLAUDE_PROJECT_DIR")} {
+		if dir == "" {
+			continue
+		}
 		if r, err := task.FindRootFrom(dir); err == nil {
 			root = r
+			break
 		}
 	}
 	if root == "" {
@@ -655,6 +667,16 @@ func runSessionStartHook(args []string, stdin io.Reader) error {
 		line = task.HookErrorLine(err)
 	}
 	if line == "" {
+		return nil
+	}
+	// MCode injects a SessionStart hook's plain stdout, exit 0, into the
+	// session context — it has no hookSpecificOutput envelope — so its line is
+	// written bare; every other platform gets the JSON envelope. An error line
+	// takes the same form as a normal one.
+	if envPlatform == task.PlatformMCode {
+		if _, err := fmt.Fprintln(os.Stdout, line); err != nil {
+			return hookFailed(err)
+		}
 		return nil
 	}
 	var out sessionStartOutput

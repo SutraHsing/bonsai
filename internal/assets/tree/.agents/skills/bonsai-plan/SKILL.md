@@ -1,6 +1,6 @@
 ---
 name: bonsai-plan
-description: Planning a task: interview the user and write the task docs later phases execute. Use when the session task is in planning.
+description: Planning a task — interview the user and write the task docs later phases execute. Use when the session task is in planning.
 ---
 
 Phase 1 of the workflow, entered with the session task open in `planning` — without one, run bonsai-start first. The task docs written here are the contract the coding and review phases execute; every gap in them is a defect found late.

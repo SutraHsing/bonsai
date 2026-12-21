@@ -36,8 +36,8 @@ type Result struct {
 //
 // Writing order: .bonsai/tasks/, asset files, symlinks, AGENTS.md, CLAUDE.md,
 // the SessionStart hook entries in the selected platforms' configs
-// (.claude/settings.json, .zcode/config.json), and assets.json last so the
-// manifest describes a fully written tree. The hook configs are read and
+// (.claude/settings.json, .zcode/config.json, .minimax/hooks.json), and
+// assets.json last so the manifest describes a fully written tree. The hook configs are read and
 // checked before the first write: one that is not the shape the hook needs is
 // an error that leaves nothing half-installed.
 // Init refuses to run over an existing install record: rerunning would
@@ -60,7 +60,7 @@ func Init(dir, version string, platforms []Platform) (Result, error) {
 		return res, errors.New("at least one platform is required")
 	}
 
-	specs := hookSpecs(platforms) // canonical order, claude before zcode
+	specs := hookSpecs(platforms) // canonical order, claude before zcode before mcode
 	configs := make([]*hookConfig, 0, len(specs))
 	for _, spec := range specs { // read and checked before the first write
 		c, err := readHookConfig(dir, spec)
@@ -240,10 +240,10 @@ func ensureSymlink(path, target string) error {
 // update` diffs against. Harness is the hash of the harness segment the
 // installer intended (the embedded block): a segment that never matched it
 // conflicts on update instead of being overwritten. Hooks lists the platforms
-// whose SessionStart hook is registered in their config — .claude/settings.json
-// and .zcode/config.json are shared files edited in place, not whole-file
-// assets, so they are not among Files; the record is what tells update the
-// entry went missing.
+// whose SessionStart hook is registered in their config — .claude/settings.json,
+// .zcode/config.json, and .minimax/hooks.json are shared files edited in
+// place, not whole-file assets, so they are not among Files; the record is
+// what tells update the entry went missing.
 // Symlinks are absent on purpose: init and update rebuild them, they are not
 // versioned.
 type manifest struct {

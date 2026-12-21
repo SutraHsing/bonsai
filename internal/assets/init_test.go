@@ -132,7 +132,7 @@ func TestInitFreshProject(t *testing.T) {
 	if len(m.Files) != 20 {
 		t.Errorf("manifest lists %d files, want 20", len(m.Files))
 	}
-	if got, want := m.Platforms, []string{"claude", "opencode", "codex", "zcode"}; !reflect.DeepEqual(got, want) {
+	if got, want := m.Platforms, []string{"claude", "opencode", "codex", "zcode", "mcode"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("manifest platforms = %v, want %v", got, want)
 	}
 	if !reflect.DeepEqual(res.Platforms, AllPlatforms) {

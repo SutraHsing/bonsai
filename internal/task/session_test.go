@@ -82,6 +82,45 @@ func TestSessionIdentity(t *testing.T) {
 			"sess_c", "",
 		},
 		{
+			"MCode via MCODE_APP_SCHEME: no id",
+			map[string]string{"MCODE_APP_SCHEME": "minimax-cn"},
+			"", PlatformMCode,
+		},
+		{
+			"MCode via MINIMAX_HOOKS_DIR: no id",
+			map[string]string{"MINIMAX_HOOKS_DIR": "/tmp/p/.minimax"},
+			"", PlatformMCode,
+		},
+		{
+			"MCode via MINIMAX_PROJECT_DIR: no id",
+			map[string]string{"MINIMAX_PROJECT_DIR": "/tmp/p"},
+			"", PlatformMCode,
+		},
+		{
+			"nested: CLAUDECODE wins over MCode's flags",
+			map[string]string{
+				"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "sess_c",
+				"MCODE_APP_SCHEME": "minimax-cn", "MINIMAX_HOOKS_DIR": "/tmp/p/.minimax", "MINIMAX_PROJECT_DIR": "/tmp/p",
+			},
+			"sess_c", platformClaude,
+		},
+		{
+			"nested: MCode wins over ZCode's session id",
+			map[string]string{
+				"MCODE_APP_SCHEME": "minimax-cn", "MINIMAX_PROJECT_DIR": "/tmp/p",
+				"ZCODE_SESSION_ID": "sess_z", "CLAUDE_SESSION_ID": "sess_z",
+			},
+			"", PlatformMCode,
+		},
+		{
+			"empty MCode flags count as unset",
+			map[string]string{
+				"MCODE_APP_SCHEME": "", "MINIMAX_HOOKS_DIR": "", "MINIMAX_PROJECT_DIR": "",
+				"ZCODE_SESSION_ID": "sess_z",
+			},
+			"sess_z", platformZCode,
+		},
+		{
 			"CLAUDECODE with no id voids the source",
 			map[string]string{"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "", "ZCODE_SESSION_ID": "sess_z"},
 			"", "",
@@ -216,6 +255,26 @@ func TestResolveSession(t *testing.T) {
 			"", "", nil,
 			"", "",
 		},
+		{
+			"mcode: a stdin id is always prefixed mcode",
+			"", PlatformMCode, []string{"mvs_stdin", "", ""},
+			"mvs_stdin", PlatformMCode,
+		},
+		{
+			"mcode: a flag id is prefixed mcode",
+			"", PlatformMCode, []string{"", "", "mvs_flag"},
+			"mvs_flag", PlatformMCode,
+		},
+		{
+			"mcode: even an id matching the environment's is prefixed mcode",
+			"sess_env", PlatformMCode, []string{"", "sess_env", ""},
+			"sess_env", PlatformMCode,
+		},
+		{
+			"mcode: every source invalid is no session, no prefix",
+			"", PlatformMCode, []string{"../x", "", "a/b"},
+			"", "",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -292,6 +351,7 @@ func TestBindWritesRecord(t *testing.T) {
 	// Another platform gets its own file, and no platform gets no prefix.
 	for _, tc := range []struct{ prefix, id, file string }{
 		{platformClaude, "sess_c", "claude-sess_c.json"},
+		{PlatformMCode, "sess_m", "mcode-sess_m.json"},
 		{"", "sess_b", "sess_b.json"},
 	} {
 		if err := s.Bind("12-20-demo", tc.prefix, tc.id); err != nil {
@@ -336,6 +396,12 @@ func TestLookupBindingNames(t *testing.T) {
 		{"claude finds zcode's record", platformZCode, platformClaude},
 		{"zcode finds claude's record", platformClaude, platformZCode},
 		{"unprefixed finds claude's record", platformClaude, ""},
+		{"unprefixed finds mcode's record", PlatformMCode, ""},
+		{"mcode finds the unprefixed record", "", PlatformMCode},
+		{"claude finds mcode's record", PlatformMCode, platformClaude},
+		{"mcode finds claude's record", platformClaude, PlatformMCode},
+		{"zcode finds mcode's record", PlatformMCode, platformZCode},
+		{"mcode finds zcode's record", platformZCode, PlatformMCode},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -350,6 +416,19 @@ func TestLookupBindingNames(t *testing.T) {
 			}
 		})
 	}
+
+	// The exact name is read first; a candidate behind it does not shadow it.
+	t.Run("exact name is preferred over candidates", func(t *testing.T) {
+		s := newTestStore(t)
+		addTask(t, s, "12-20-exact", StatusPlanning, nil)
+		addTask(t, s, "12-20-candidate", StatusPlanning, nil)
+		writeSession(t, s, "zcode-sess_a.json", "{\n  \"task\": \"12-20-exact\"\n}\n")
+		writeSession(t, s, "sess_a.json", "{\n  \"task\": \"12-20-candidate\"\n}\n")
+		got, err := s.LookupBinding(platformZCode, "sess_a")
+		if err != nil || got != "12-20-exact" {
+			t.Errorf("LookupBinding = %q, %v; want the exact record's 12-20-exact", got, err)
+		}
+	})
 
 	// What List lists, Resolve resolves and Bind records, the lookup honors: a
 	// backslash is part of a name wherever it is no path separator, so a
@@ -409,6 +488,44 @@ func TestLookupBindingUnreadableExact(t *testing.T) {
 	}
 	if data := readSession(t, s, "zcode-sess_a.json"); data != "{not json" {
 		t.Errorf("unreadable record = %q, want it left as written", data)
+	}
+}
+
+// TestLookupBindingUnreadableExactMCode pins the exact-name rule for mcode:
+// an mcode-<id>.json that fails to parse is no binding, stays on disk, and is
+// not stepped over to the unprefixed candidate.
+func TestLookupBindingUnreadableExactMCode(t *testing.T) {
+	s := newTestStore(t)
+	addTask(t, s, "12-20-demo", StatusPlanning, nil)
+	writeSession(t, s, "mcode-sess_a.json", "{not json")
+	writeSession(t, s, "sess_a.json", "{\n  \"task\": \"12-20-demo\"\n}\n")
+
+	got, err := s.LookupBinding(PlatformMCode, "sess_a")
+	if err != nil || got != "" {
+		t.Errorf("LookupBinding = %q, %v; want no binding", got, err)
+	}
+	if data := readSession(t, s, "mcode-sess_a.json"); data != "{not json" {
+		t.Errorf("unreadable record = %q, want it left as written", data)
+	}
+}
+
+// TestBindingNames pins the candidate order: the exact name first, then
+// <id>.json, zcode-<id>.json, claude-<id>.json, mcode-<id>.json, skipping the
+// one that is already the exact name.
+func TestBindingNames(t *testing.T) {
+	tests := []struct {
+		prefix, id string
+		want       []string
+	}{
+		{"", "s", []string{"s.json", "zcode-s.json", "claude-s.json", "mcode-s.json"}},
+		{platformZCode, "s", []string{"zcode-s.json", "s.json", "claude-s.json", "mcode-s.json"}},
+		{platformClaude, "s", []string{"claude-s.json", "s.json", "zcode-s.json", "mcode-s.json"}},
+		{PlatformMCode, "s", []string{"mcode-s.json", "s.json", "zcode-s.json", "claude-s.json"}},
+	}
+	for _, tt := range tests {
+		if got := bindingNames(tt.prefix, tt.id); !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("bindingNames(%q, %q) = %v, want %v", tt.prefix, tt.id, got, tt.want)
+		}
 	}
 }
 

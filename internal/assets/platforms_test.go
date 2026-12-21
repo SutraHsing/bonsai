@@ -14,10 +14,12 @@ func TestParsePlatforms(t *testing.T) {
 		err    string
 	}{
 		{"all", []string{"all"}, AllPlatforms, ""},
+		{"mcode alone", []string{"mcode"}, []Platform{PlatformMCode}, ""},
 		{"comma", []string{"opencode,codex"}, []Platform{PlatformOpenCode, PlatformCodex}, ""},
 		{"repeated flags", []string{"codex", "opencode"}, []Platform{PlatformOpenCode, PlatformCodex}, ""},
 		{"duplicates", []string{"opencode", "opencode,codex"}, []Platform{PlatformOpenCode, PlatformCodex}, ""},
-		{"canonical order", []string{"zcode,claude,codex,opencode"}, AllPlatforms, ""},
+		{"mcode duplicates collapse", []string{"mcode", "mcode,claude"}, []Platform{PlatformClaude, PlatformMCode}, ""},
+		{"canonical order", []string{"mcode,zcode,claude,codex,opencode"}, AllPlatforms, ""},
 		{"spaces and empty parts", []string{" claude , , codex "}, []Platform{PlatformClaude, PlatformCodex}, ""},
 		{"unknown", []string{"opencode,mystery"}, nil, "mystery"},
 		{"empty", nil, nil, "at least one"},
@@ -30,7 +32,7 @@ func TestParsePlatforms(t *testing.T) {
 				if err == nil || !strings.Contains(err.Error(), tt.err) {
 					t.Fatalf("ParsePlatforms(%v) error = %v, want mention of %q", tt.values, err, tt.err)
 				}
-				for _, id := range []string{"claude", "opencode", "codex", "zcode"} {
+				for _, id := range []string{"claude", "opencode", "codex", "zcode", "mcode"} {
 					if !strings.Contains(err.Error(), id) {
 						t.Errorf("error %q should list valid platform ID %s", err, id)
 					}
@@ -138,12 +140,12 @@ func TestReadManifestPlatforms(t *testing.T) {
 	})
 	t.Run("duplicates collapse in canonical order", func(t *testing.T) {
 		dir := t.TempDir()
-		write(t, dir, `{"version":"v1","harness":"","platforms":["zcode","opencode","opencode","claude"],"files":[]}`)
+		write(t, dir, `{"version":"v1","harness":"","platforms":["mcode","zcode","opencode","opencode","claude"],"files":[]}`)
 		m, err := readManifest(dir)
 		if err != nil {
 			t.Fatalf("readManifest: %v", err)
 		}
-		if want := []string{"claude", "opencode", "zcode"}; !reflect.DeepEqual(m.Platforms, want) {
+		if want := []string{"claude", "opencode", "zcode", "mcode"}; !reflect.DeepEqual(m.Platforms, want) {
 			t.Errorf("Platforms = %v, want %v", m.Platforms, want)
 		}
 	})

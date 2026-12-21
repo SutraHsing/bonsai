@@ -1,6 +1,6 @@
 ---
 name: bonsai-code
-description: Coding phase of an active task: dispatch the bonsai-coder subagent to work the implement.md checklist. Use when task status is coding.
+description: Coding phase of an active task — dispatch the bonsai-coder subagent to work the implement.md checklist. Use when task status is coding.
 ---
 
 Phase 2. The main session orchestrates and stays out of the code; the subagent writes it.

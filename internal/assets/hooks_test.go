@@ -1460,3 +1460,595 @@ func TestUpdateHookClaudeInvalidWritesNothing(t *testing.T) {
 		})
 	}
 }
+
+// --- MiniMax Code ---
+
+// wantMCodeFile is .minimax/hooks.json as registration writes it over a file
+// that is missing or blank: keys sorted, two-space indented, our entry alone —
+// no enabled switch and no events level.
+const wantMCodeFile = `{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "command": "bonsai hook session-start",
+            "timeout": 10,
+            "type": "command"
+          }
+        ]
+      }
+    ]
+  }
+}
+`
+
+// sessionStartOfMCode returns the decoded SessionStart groups of an MCode
+// hooks file.
+func sessionStartOfMCode(root map[string]any) []any {
+	groups, _ := object(root, "hooks")["SessionStart"].([]any)
+	return groups
+}
+
+func mcodeConfigPath(dir string) string {
+	return filepath.Join(dir, filepath.FromSlash(MCodeConfig))
+}
+
+func TestHookMCodeRegisterCreatesFile(t *testing.T) {
+	dir := t.TempDir()
+	res, err := RegisterHook(dir, PlatformMCode)
+	if err != nil {
+		t.Fatalf("RegisterHook: %v", err)
+	}
+	if !res.Added || res.Notes != nil {
+		t.Errorf("first pass = %+v, want Added and no notes", res)
+	}
+	if got := readDisk(t, dir, MCodeConfig); got != wantMCodeFile {
+		t.Errorf(".minimax/hooks.json =\n%s\nwant\n%s", got, wantMCodeFile)
+	}
+	for _, rel := range []string{ZCodeConfig, ClaudeConfig} {
+		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(rel))); !os.IsNotExist(err) {
+			t.Errorf("RegisterHook for mcode created %s, stat err = %v", rel, err)
+		}
+	}
+	if ok, err := HookRegistered(dir, PlatformMCode); err != nil || !ok {
+		t.Errorf("HookRegistered = %v, %v; want true", ok, err)
+	}
+
+	// A second pass finds the entry and writes nothing — the file is read-only
+	// to prove it.
+	if err := os.Chmod(mcodeConfigPath(dir), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	res, err = RegisterHook(dir, PlatformMCode)
+	if err != nil {
+		t.Fatalf("second RegisterHook: %v", err)
+	}
+	if res.Added || res.Notes != nil {
+		t.Errorf("second pass = %+v, want nothing added and no notes", res)
+	}
+	if got := readDisk(t, dir, MCodeConfig); got != wantMCodeFile {
+		t.Errorf("second pass changed .minimax/hooks.json:\n%s", got)
+	}
+}
+
+func TestHookMCodeRegisterBlankFile(t *testing.T) {
+	for _, blank := range []struct{ name, content string }{
+		{"empty", ""},
+		{"whitespace", " \n\t\r\n"},
+	} {
+		t.Run(blank.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeDisk(t, dir, MCodeConfig, blank.content)
+			res, err := RegisterHook(dir, PlatformMCode)
+			if err != nil || !res.Added || res.Notes != nil {
+				t.Fatalf("RegisterHook = %+v, %v; want Added and no notes", res, err)
+			}
+			if got := readDisk(t, dir, MCodeConfig); got != wantMCodeFile {
+				t.Errorf(".minimax/hooks.json =\n%s\nwant\n%s", got, wantMCodeFile)
+			}
+		})
+	}
+}
+
+// TestHookMCodeRegisterPreservesOtherKeys covers the rest of the file: every
+// other top-level key — a top-level enabled included — other events, existing
+// SessionStart groups, and the written form of numbers and strings come
+// through as found; the new group is appended at the end and no events level
+// or hooks.enabled is invented.
+func TestHookMCodeRegisterPreservesOtherKeys(t *testing.T) {
+	dir := t.TempDir()
+	const before = `{"model":"gpt&<p>","enabled":false,"limits":{"a":1.0,"b":1e3,"c":123456789012345678901234567890,"d":-0.5,"e":9007199254740993},"ui":{"title":"<y & z>"},"z":1,"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo stop"}]}],"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"echo mine"}]},{"hooks":[{"type":"command","command":"echo yours"},{"type":"prompt","prompt":"hi"}]}]}}`
+	writeDisk(t, dir, MCodeConfig, before)
+
+	res, err := RegisterHook(dir, PlatformMCode)
+	if err != nil {
+		t.Fatalf("RegisterHook: %v", err)
+	}
+	if !res.Added || res.Notes != nil {
+		t.Errorf("RegisterHook = %+v, want Added and no notes", res)
+	}
+
+	after := readDisk(t, dir, MCodeConfig)
+	got, want := decodeHookConfig(t, after), decodeHookConfig(t, before)
+	for key, v := range want {
+		if key != "hooks" && !reflect.DeepEqual(got[key], v) {
+			t.Errorf("%s = %v, want %v", key, got[key], v)
+		}
+	}
+	if !reflect.DeepEqual(object(got, "hooks")["Stop"], object(want, "hooks")["Stop"]) {
+		t.Errorf("the Stop event changed:\n%s", after)
+	}
+	if _, has := object(got, "hooks")["events"]; has {
+		t.Errorf("registering invented a hooks.events level:\n%s", after)
+	}
+	if _, has := object(got, "hooks")["enabled"]; has {
+		t.Errorf("registering invented a hooks.enabled switch:\n%s", after)
+	}
+	groups, groupsWant := sessionStartOfMCode(got), sessionStartOfMCode(want)
+	if len(groups) != len(groupsWant)+1 {
+		t.Fatalf("%d SessionStart groups, want %d", len(groups), len(groupsWant)+1)
+	}
+	for i := range groupsWant {
+		if !reflect.DeepEqual(groups[i], groupsWant[i]) {
+			t.Errorf("group %d = %v, want %v", i, groups[i], groupsWant[i])
+		}
+	}
+	if added := groups[len(groupsWant)]; !reflect.DeepEqual(added, decodeHookConfig(t, `{"hooks":[{"type":"command","command":"bonsai hook session-start","timeout":10}]}`)) {
+		t.Errorf("the appended group = %v", added)
+	}
+	for _, literal := range []string{
+		`"a": 1.0`, `"b": 1e3`, `"c": 123456789012345678901234567890`, `"e": 9007199254740993`,
+		`"enabled": false`, `"model": "gpt&<p>"`, `"title": "<y & z>"`, `"command": "echo stop"`,
+	} {
+		if !strings.Contains(after, literal) {
+			t.Errorf(".minimax/hooks.json lost %q:\n%s", literal, after)
+		}
+	}
+	for _, escaped := range []string{`\u003c`, `\u003e`, `\u0026`, `1e+03`} {
+		if strings.Contains(after, escaped) {
+			t.Errorf(".minimax/hooks.json holds %q, want the original spelling:\n%s", escaped, after)
+		}
+	}
+}
+
+func TestHookMCodeRegisterEnabledFalseUntouched(t *testing.T) {
+	dir := t.TempDir()
+	writeDisk(t, dir, MCodeConfig, `{"enabled":false}`)
+	res, err := RegisterHook(dir, PlatformMCode)
+	if err != nil || !res.Added || res.Notes != nil {
+		t.Fatalf("RegisterHook = %+v, %v; want Added and no notes", res, err)
+	}
+	after := readDisk(t, dir, MCodeConfig)
+	if !strings.Contains(after, `"enabled": false`) || strings.Contains(after, `"enabled": true`) {
+		t.Errorf("the top-level enabled was changed:\n%s", after)
+	}
+	if _, has := object(decodeHookConfig(t, after), "hooks")["enabled"]; has {
+		t.Errorf("registering invented a hooks.enabled switch:\n%s", after)
+	}
+}
+
+// TestHookMCodeExistingEntryUntouched covers the entry already there — even
+// with extra fields: recognized by its command, left exactly as found, and
+// the file is not rewritten.
+func TestHookMCodeExistingEntryUntouched(t *testing.T) {
+	dir := t.TempDir()
+	const before = `{"hooks":{"SessionStart":[{"hooks":[{"timeout":10,"command":"bonsai hook session-start","type":"command","statusMessage":"bonsai"}]}]},"x":1}`
+	writeDisk(t, dir, MCodeConfig, before)
+	if err := os.Chmod(mcodeConfigPath(dir), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := HookRegistered(dir, PlatformMCode); err != nil || !ok {
+		t.Fatalf("HookRegistered = %v, %v; want true", ok, err)
+	}
+	res, err := RegisterHook(dir, PlatformMCode)
+	if err != nil {
+		t.Fatalf("RegisterHook: %v", err)
+	}
+	if res.Added || res.Notes != nil {
+		t.Errorf("RegisterHook = %+v, want nothing added and no notes", res)
+	}
+	if got := readDisk(t, dir, MCodeConfig); got != before {
+		t.Errorf("a file needing no change was rewritten:\n%s", got)
+	}
+}
+
+// TestHookMCodeProcessEntryNotOurs: MCode has no process handler form, so a
+// hand-written process entry is someone else's — never counted as ours, left
+// in place when registering and not deleted when unregistering.
+func TestHookMCodeProcessEntryNotOurs(t *testing.T) {
+	dir := t.TempDir()
+	const process = `{"type":"process","command":"bonsai","args":["hook","session-start"]}`
+	writeDisk(t, dir, MCodeConfig, `{"hooks":{"SessionStart":[{"hooks":[`+process+`]}]}}`)
+	if ok, err := HookRegistered(dir, PlatformMCode); err != nil || ok {
+		t.Fatalf("HookRegistered = %v, %v; want false", ok, err)
+	}
+	res, err := RegisterHook(dir, PlatformMCode)
+	if err != nil || !res.Added {
+		t.Fatalf("RegisterHook = %+v, %v; want Added", res, err)
+	}
+	groups := sessionStartOfMCode(decodeHookConfig(t, readDisk(t, dir, MCodeConfig)))
+	if len(groups) != 2 {
+		t.Errorf("%d SessionStart groups, want the process group and ours", len(groups))
+	}
+	if ok, err := HookRegistered(dir, PlatformMCode); err != nil || !ok {
+		t.Errorf("HookRegistered after register = %v, %v; want true", ok, err)
+	}
+
+	removed, err := UnregisterHook(dir, PlatformMCode)
+	if err != nil || !removed {
+		t.Fatalf("UnregisterHook = %v, %v; want removed", removed, err)
+	}
+	root := decodeHookConfig(t, readDisk(t, dir, MCodeConfig))
+	groups = sessionStartOfMCode(root)
+	if len(groups) != 1 {
+		t.Fatalf("%d SessionStart groups after unregister, want the process group alone", len(groups))
+	}
+	entries, _ := groups[0].(map[string]any)["hooks"].([]any)
+	if len(entries) != 1 || !reflect.DeepEqual(entries[0], decodeHookConfig(t, process)) {
+		t.Errorf("the process entry was not left alone: %v", entries)
+	}
+	if ok, err := HookRegistered(dir, PlatformMCode); err != nil || ok {
+		t.Errorf("HookRegistered after unregister = %v, %v; want false", ok, err)
+	}
+}
+
+func TestHookMCodeUnregister(t *testing.T) {
+	dir := t.TempDir()
+	const before = `{"enabled":false,"hooks":{"SessionStart":[{"matcher":"a","hooks":[{"type":"command","command":"echo mine"}]},{"hooks":[{"type":"command","command":"bonsai hook session-start","timeout":10}]},{"hooks":[{"type":"command","command":"bonsai hook session-start","timeout":10},{"type":"command","command":"echo yours"}]}],"Stop":[{"hooks":[{"type":"command","command":"echo stop"}]}]},"mcp":{"servers":{"x":1.0}}}`
+	writeDisk(t, dir, MCodeConfig, before)
+
+	removed, err := UnregisterHook(dir, PlatformMCode)
+	if err != nil || !removed {
+		t.Fatalf("UnregisterHook = %v, %v; want removed", removed, err)
+	}
+	after := readDisk(t, dir, MCodeConfig)
+	got, want := decodeHookConfig(t, after), decodeHookConfig(t, before)
+	wantGroups := decodeJSON(t, `[{"matcher":"a","hooks":[{"type":"command","command":"echo mine"}]},{"hooks":[{"type":"command","command":"echo yours"}]}]`)
+	if have := sessionStartOfMCode(got); !reflect.DeepEqual(have, wantGroups) {
+		t.Errorf("SessionStart groups = %v, want %v", have, wantGroups)
+	}
+	if !reflect.DeepEqual(object(got, "hooks")["Stop"], object(want, "hooks")["Stop"]) {
+		t.Errorf("the Stop event changed:\n%s", after)
+	}
+	if !reflect.DeepEqual(got["mcp"], want["mcp"]) {
+		t.Errorf("mcp = %v, want %v", got["mcp"], want["mcp"])
+	}
+	if got["enabled"] != false {
+		t.Errorf("top-level enabled = %v, want false kept", got["enabled"])
+	}
+	if !reflect.DeepEqual(object(got, "hooks")["SessionStart"], wantGroups) {
+		t.Errorf("the session array was not reshaped as expected:\n%s", after)
+	}
+	if !strings.Contains(after, `"x": 1.0`) {
+		t.Errorf("the number lost its spelling:\n%s", after)
+	}
+	if ok, err := HookRegistered(dir, PlatformMCode); err != nil || ok {
+		t.Errorf("HookRegistered = %v, %v; want false", ok, err)
+	}
+
+	// Nothing of ours is left: a second pass removes nothing and writes nothing.
+	if err := os.Chmod(mcodeConfigPath(dir), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if removed, err := UnregisterHook(dir, PlatformMCode); err != nil || removed {
+		t.Errorf("second UnregisterHook = %v, %v; want nothing removed", removed, err)
+	}
+	if got := readDisk(t, dir, MCodeConfig); got != after {
+		t.Errorf("a file needing no change was rewritten:\n%s", got)
+	}
+}
+
+// TestHookMCodeUnregisterOwnFile covers taking the entry out of the file
+// registration itself created: the group goes with it, the array and the
+// hooks object stay, and no enabled switch appears.
+func TestHookMCodeUnregisterOwnFile(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := RegisterHook(dir, PlatformMCode); err != nil {
+		t.Fatalf("RegisterHook: %v", err)
+	}
+	removed, err := UnregisterHook(dir, PlatformMCode)
+	if err != nil || !removed {
+		t.Fatalf("UnregisterHook = %v, %v; want removed", removed, err)
+	}
+	root := decodeHookConfig(t, readDisk(t, dir, MCodeConfig))
+	if groups := sessionStartOfMCode(root); len(groups) != 0 {
+		t.Errorf("SessionStart groups = %v, want none", groups)
+	}
+	if object(root, "hooks") == nil {
+		t.Errorf("the hooks object was removed:\n%s", readDisk(t, dir, MCodeConfig))
+	}
+	if _, has := object(root, "hooks")["enabled"]; has {
+		t.Errorf("hooks.enabled was invented:\n%s", readDisk(t, dir, MCodeConfig))
+	}
+
+	t.Run("missing file", func(t *testing.T) {
+		dir := t.TempDir()
+		if removed, err := UnregisterHook(dir, PlatformMCode); err != nil || removed {
+			t.Errorf("UnregisterHook = %v, %v; want nothing removed", removed, err)
+		}
+		if _, err := os.Stat(mcodeConfigPath(dir)); !os.IsNotExist(err) {
+			t.Errorf("UnregisterHook created .minimax/hooks.json, stat err = %v", err)
+		}
+	})
+}
+
+// TestHookMCodeConfigInvalid covers what is refused: the file is not one JSON
+// document of the shape the hook needs. Every entry point errors, naming
+// .minimax/hooks.json, and the file stays as it was.
+func TestHookMCodeConfigInvalid(t *testing.T) {
+	for _, tt := range []struct{ name, content, wantErr string }{
+		{"not json", "not json", "parsing .minimax/hooks.json"},
+		{"truncated", `{"hooks":{`, "parsing .minimax/hooks.json"},
+		{"two documents", `{} {}`, "parsing .minimax/hooks.json"},
+		{"trailing junk", "{}\njunk", "parsing .minimax/hooks.json"},
+		{"trailing closing brace", `{"hooks":{}}}`, "parsing .minimax/hooks.json"},
+		{"trailing closing bracket", `{}]`, "parsing .minimax/hooks.json"},
+		{"root is an array", `[{"hooks":{}}]`, "the top level must be a JSON object"},
+		{"root is a string", `"hooks"`, "the top level must be a JSON object"},
+		{"hooks is an array", `{"hooks":[]}`, "hooks must be an object"},
+		{"hooks is null", `{"hooks":null}`, "hooks must be an object"},
+		{"SessionStart is an object", `{"hooks":{"SessionStart":{}}}`, "hooks.SessionStart must be an array"},
+		{"SessionStart is null", `{"hooks":{"SessionStart":null}}`, "hooks.SessionStart must be an array"},
+		{"SessionStart is a string", `{"hooks":{"SessionStart":"x"}}`, "hooks.SessionStart must be an array"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeDisk(t, dir, MCodeConfig, tt.content)
+			before := readDisk(t, dir, MCodeConfig)
+
+			if _, err := RegisterHook(dir, PlatformMCode); err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("RegisterHook = %v, want an error containing %q", err, tt.wantErr)
+			}
+			if _, err := HookRegistered(dir, PlatformMCode); err == nil || !strings.Contains(err.Error(), MCodeConfig) {
+				t.Errorf("HookRegistered = %v, want an error naming the file", err)
+			}
+			if _, err := UnregisterHook(dir, PlatformMCode); err == nil || !strings.Contains(err.Error(), MCodeConfig) {
+				t.Errorf("UnregisterHook = %v, want an error naming the file", err)
+			}
+			if after := readDisk(t, dir, MCodeConfig); after != before {
+				t.Errorf("an invalid .minimax/hooks.json was rewritten:\n%s", after)
+			}
+		})
+	}
+}
+
+// installedMCode is a project init'ed for mcode with the asset set Update
+// needs.
+func installedMCode(t *testing.T) (dir string, files []File) {
+	t.Helper()
+	dir = t.TempDir()
+	if _, err := Init(dir, "v1", []Platform{PlatformMCode}); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	files, err := Manifest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir, files
+}
+
+// TestInitRegistersHookMCode covers init's MCode side: the project file is
+// written with the one group and no switch, the manifest records mcode under
+// both platforms and hooks, and the other platforms' configs are not touched.
+func TestInitRegistersHookMCode(t *testing.T) {
+	t.Run("fresh project", func(t *testing.T) {
+		dir := t.TempDir()
+		res, err := Init(dir, "vtest", []Platform{PlatformMCode})
+		if err != nil {
+			t.Fatalf("Init: %v", err)
+		}
+		if got := readDisk(t, dir, MCodeConfig); got != wantMCodeFile {
+			t.Errorf(".minimax/hooks.json =\n%s\nwant\n%s", got, wantMCodeFile)
+		}
+		for _, rel := range []string{ClaudeConfig, ZCodeConfig} {
+			if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(rel))); !os.IsNotExist(err) {
+				t.Errorf("init with mcode created %s, stat err = %v", rel, err)
+			}
+		}
+		m := loadManifest(t, dir)
+		if !reflect.DeepEqual(m.Platforms, []string{"mcode"}) || !reflect.DeepEqual(m.Hooks, []string{"mcode"}) {
+			t.Errorf("manifest platforms/hooks = %v/%v, want [mcode]/[mcode]", m.Platforms, m.Hooks)
+		}
+		if !reflect.DeepEqual(res.HooksAdded, []Platform{PlatformMCode}) || res.HookNotes != nil {
+			t.Errorf("HooksAdded = %v, HookNotes = %v; want [mcode] and none", res.HooksAdded, res.HookNotes)
+		}
+	})
+
+	t.Run("all platforms: three configs, hooks in canonical order", func(t *testing.T) {
+		dir := t.TempDir()
+		res, err := Init(dir, "vtest", AllPlatforms)
+		if err != nil {
+			t.Fatalf("Init: %v", err)
+		}
+		for rel, want := range map[string]string{
+			ClaudeConfig: wantClaudeFile,
+			ZCodeConfig:  wantHookFile,
+			MCodeConfig:  wantMCodeFile,
+		} {
+			if got := readDisk(t, dir, rel); got != want {
+				t.Errorf("%s =\n%s\nwant\n%s", rel, got, want)
+			}
+		}
+		m := loadManifest(t, dir)
+		if !reflect.DeepEqual(m.Hooks, []string{"claude", "zcode", "mcode"}) {
+			t.Errorf("manifest hooks = %v, want [claude zcode mcode]", m.Hooks)
+		}
+		if !reflect.DeepEqual(res.HooksAdded, []Platform{PlatformClaude, PlatformZCode, PlatformMCode}) || res.HookNotes != nil {
+			t.Errorf("HooksAdded = %v, HookNotes = %v; want [claude zcode mcode] and none", res.HooksAdded, res.HookNotes)
+		}
+	})
+}
+
+// TestInitInvalidMCodeConfigWritesNothing covers the order: a bad
+// .minimax/hooks.json stops init before any asset, link, or manifest is
+// written — even when other platforms would also register.
+func TestInitInvalidMCodeConfigWritesNothing(t *testing.T) {
+	dir := t.TempDir()
+	writeDisk(t, dir, MCodeConfig, "not json")
+	before := snapshotTree(t, dir)
+
+	_, err := Init(dir, "vtest", AllPlatforms)
+	if err == nil || !strings.Contains(err.Error(), MCodeConfig) {
+		t.Fatalf("Init = %v, want an error naming .minimax/hooks.json", err)
+	}
+	if after := snapshotTree(t, dir); !reflect.DeepEqual(before, after) {
+		t.Errorf("a refused init changed the tree:\nbefore %v\nafter  %v", before, after)
+	}
+}
+
+// TestUpdateHookMCodeLifecycle covers MCode's side of update: a clean pass is
+// idempotent, a hand-removed entry is a conflict until --force puts it back
+// without a note, and deselecting mcode takes the entry back out and clears
+// the manifest's hooks record.
+func TestUpdateHookMCodeLifecycle(t *testing.T) {
+	t.Run("clean pass is idempotent", func(t *testing.T) {
+		dir, files := installedMCode(t)
+		before := readDisk(t, dir, MCodeConfig)
+		res, err := runUpdate(t, dir, files, false)
+		if err != nil {
+			t.Fatalf("Update: %v", err)
+		}
+		if res.HooksAdded != nil || res.HookNotes != nil || res.Conflicts != nil {
+			t.Errorf("Update = %+v, want no hook change, note, or conflict", res)
+		}
+		if got := readDisk(t, dir, MCodeConfig); got != before {
+			t.Errorf(".minimax/hooks.json changed:\n%s", got)
+		}
+		if m := loadManifest(t, dir); !reflect.DeepEqual(m.Hooks, []string{"mcode"}) {
+			t.Errorf("manifest hooks = %v, want [mcode]", m.Hooks)
+		}
+	})
+
+	t.Run("removed by hand: conflict, then force", func(t *testing.T) {
+		dir, files := installedMCode(t)
+		const removed = `{"hooks":{"SessionStart":[]}}`
+		writeDisk(t, dir, MCodeConfig, removed)
+		for _, attempt := range []string{"first", "rerun"} {
+			res, err := runUpdate(t, dir, files, false)
+			if err != nil {
+				t.Fatalf("%s Update: %v", attempt, err)
+			}
+			if !reflect.DeepEqual(res.Conflicts, []string{MCodeConfig}) || res.HooksAdded != nil || res.HookNotes != nil {
+				t.Errorf("%s Update = %+v, want the conflict and nothing added", attempt, res)
+			}
+			if got := readDisk(t, dir, MCodeConfig); got != removed {
+				t.Errorf("%s: the deleted entry was put back without --force:\n%s", attempt, got)
+			}
+			if m := loadManifest(t, dir); !reflect.DeepEqual(m.Hooks, []string{"mcode"}) {
+				t.Errorf("%s: manifest hooks = %v, want [mcode] kept", attempt, m.Hooks)
+			}
+		}
+		res, err := runUpdate(t, dir, files, true)
+		if err != nil {
+			t.Fatalf("Update --force: %v", err)
+		}
+		if res.Conflicts != nil || !reflect.DeepEqual(res.HooksAdded, []Platform{PlatformMCode}) || res.HookNotes != nil {
+			t.Errorf("forced Update = %+v, want no conflict, the hook added, and no notes", res)
+		}
+		if got := readDisk(t, dir, MCodeConfig); got != wantMCodeFile {
+			t.Errorf(".minimax/hooks.json after --force =\n%s\nwant\n%s", got, wantMCodeFile)
+		}
+		if m := loadManifest(t, dir); !reflect.DeepEqual(m.Hooks, []string{"mcode"}) {
+			t.Errorf("manifest hooks = %v, want [mcode]", m.Hooks)
+		}
+	})
+
+	t.Run("adopted from an old manifest", func(t *testing.T) {
+		dir, files := installedMCode(t)
+		writePlatformBaseline(t, dir, sha256Hex([]byte(HarnessBlock())), []string{"mcode"}, files)
+		before := readDisk(t, dir, MCodeConfig)
+		res, err := runUpdate(t, dir, files, false)
+		if err != nil {
+			t.Fatalf("Update: %v", err)
+		}
+		if res.HooksAdded != nil || res.HookNotes != nil || res.Conflicts != nil {
+			t.Errorf("Update = %+v, want no hook change, note, or conflict", res)
+		}
+		if got := readDisk(t, dir, MCodeConfig); got != before {
+			t.Errorf(".minimax/hooks.json changed:\n%s", got)
+		}
+		if m := loadManifest(t, dir); !reflect.DeepEqual(m.Hooks, []string{"mcode"}) {
+			t.Errorf("manifest hooks = %v, want [mcode] adopted", m.Hooks)
+		}
+	})
+
+	t.Run("deselected: the entry goes and the record clears", func(t *testing.T) {
+		dir, files := installedMCode(t)
+		const before = `{"enabled":false,"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo mine"}]},{"hooks":[{"type":"command","command":"bonsai hook session-start","timeout":10}]}],"Stop":[{"hooks":[{"type":"command","command":"echo stop"}]}]},"mcp":{"x":1}}`
+		writeDisk(t, dir, MCodeConfig, before)
+		res, err := runUpdate(t, dir, files, false, PlatformClaude)
+		if err != nil {
+			t.Fatalf("Update: %v", err)
+		}
+		if res.Conflicts != nil || res.HookNotes != nil || !reflect.DeepEqual(res.HooksAdded, []Platform{PlatformClaude}) {
+			t.Errorf("Update = %+v, want claude added and no conflict or notes", res)
+		}
+		after := readDisk(t, dir, MCodeConfig)
+		root := decodeHookConfig(t, after)
+		wantGroups := decodeJSON(t, `[{"hooks":[{"type":"command","command":"echo mine"}]}]`)
+		if !reflect.DeepEqual(sessionStartOfMCode(root), wantGroups) {
+			t.Errorf("SessionStart groups = %v, want %v", sessionStartOfMCode(root), wantGroups)
+		}
+		if !reflect.DeepEqual(object(root, "hooks")["Stop"], decodeJSON(t, `[{"hooks":[{"type":"command","command":"echo stop"}]}]`)) {
+			t.Errorf("the Stop event changed:\n%s", after)
+		}
+		if root["enabled"] != false || !reflect.DeepEqual(root["mcp"], decodeHookConfig(t, `{"x":1}`)) {
+			t.Errorf(".minimax/hooks.json =\n%s\nwant the top-level enabled and mcp kept", after)
+		}
+		if got := readDisk(t, dir, ClaudeConfig); got != wantClaudeFile {
+			t.Errorf(".claude/settings.json =\n%s\nwant\n%s", got, wantClaudeFile)
+		}
+		m := loadManifest(t, dir)
+		if !reflect.DeepEqual(m.Hooks, []string{"claude"}) || !reflect.DeepEqual(m.Platforms, []string{"claude"}) {
+			t.Errorf("manifest hooks/platforms = %v/%v, want [claude]/[claude]", m.Hooks, m.Platforms)
+		}
+	})
+}
+
+// TestUpdateHookMCodeInvalidWritesNothing covers the order on update for
+// MCode: a bad .minimax/hooks.json errors before the first write, so no asset
+// or other config changes and the manifest keeps its version.
+func TestUpdateHookMCodeInvalidWritesNothing(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		platforms []Platform
+	}{
+		{"mcode selected", nil},
+		{"mcode recorded but dropped", []Platform{PlatformClaude}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if _, err := Init(dir, "v1", []Platform{PlatformClaude, PlatformMCode}); err != nil {
+				t.Fatalf("Init: %v", err)
+			}
+			files, err := Manifest()
+			if err != nil {
+				t.Fatal(err)
+			}
+			const edited = "local edit\n"
+			editedPath := ".agents/skills/bonsai-code/SKILL.md"
+			writeDisk(t, dir, editedPath, edited)
+			writeDisk(t, dir, MCodeConfig, `{"hooks":[]}`)
+			claudeBefore := readDisk(t, dir, ClaudeConfig)
+			before := snapshotTree(t, dir)
+
+			_, err = runUpdate(t, dir, files, true, tt.platforms...)
+			if err == nil || !strings.Contains(err.Error(), MCodeConfig) {
+				t.Fatalf("Update --force = %v, want an error naming .minimax/hooks.json", err)
+			}
+			if got := readDisk(t, dir, editedPath); got != edited {
+				t.Errorf("the modified asset was overwritten: %q", got)
+			}
+			if after := snapshotTree(t, dir); !reflect.DeepEqual(before, after) {
+				t.Errorf("a refused update changed the tree:\nbefore %v\nafter  %v", before, after)
+			}
+			if got := readDisk(t, dir, ClaudeConfig); got != claudeBefore {
+				t.Errorf(".claude/settings.json = %q, want it untouched", got)
+			}
+			if m := loadManifest(t, dir); m.Version != "v1" {
+				t.Errorf("manifest version = %q, want v1", m.Version)
+			}
+		})
+	}
+}
