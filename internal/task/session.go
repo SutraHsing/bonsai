@@ -314,6 +314,19 @@ func (s *Store) SessionLine(prefix, id string) (string, error) {
 	}
 }
 
+// HookErrorLine renders the line the SessionStart hook injects when the store
+// would not give it its line — the error as the CLI reports it, and the one
+// thing left to do with it:
+//
+//	[bonsai] hook error: <error> · tell the user
+//
+// It takes the line's place on stdout, since stdout is what a harness reads
+// back from a hook that exits 0. The error text is not reworded: it is what
+// the other commands report too.
+func HookErrorLine(err error) string {
+	return fmt.Sprintf("[bonsai] hook error: %v · tell the user", err)
+}
+
 // unfinished lists the unfinished tasks; a project without a tasks directory
 // has none.
 func (s *Store) unfinished() ([]Entry, error) {

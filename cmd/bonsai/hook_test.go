@@ -297,8 +297,11 @@ func TestHookSessionStartBadArgs(t *testing.T) {
 }
 
 // TestHookSessionStartInternalError: what goes wrong inside the hook is
-// reported on stderr, in one line, and the hook still exits 0 with stdout
-// empty — a broken task.json here, which the unfinished count stumbles over.
+// reported on stdout — the hook's JSON, carrying the error line for the agent
+// to pass on — with nothing on stderr, and the hook still exits 0. A broken
+// task.json here, which the unfinished count stumbles over. The error goes in
+// as the CLI reports it, neither wrapped nor truncated, so the line is matched
+// by its ends.
 func TestHookSessionStartInternalError(t *testing.T) {
 	noSession(t)
 	chdirProject(t)
@@ -310,15 +313,15 @@ func TestHookSessionStartInternalError(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	stdout, stderr, err := captureOutput(t, withStdin(strings.NewReader(hookInput)))
+	line, stderr, err := hookLine(t, hookInput)
 	if err != nil {
 		t.Fatalf("hook exited non-zero (%v); a hook never makes the session start worse", err)
 	}
-	if stdout != "" {
-		t.Errorf("hook printed %q on stdout beside the error, want it empty", stdout)
+	if stderr != "" {
+		t.Errorf("hook printed %q on stderr, want nothing: the error travels on stdout", stderr)
 	}
-	if !strings.HasPrefix(stderr, "bonsai hook session-start: ") || !strings.Contains(stderr, "task.json") || strings.Count(stderr, "\n") != 1 {
-		t.Errorf("hook stderr = %q, want one line naming the error and the file", stderr)
+	if !strings.HasPrefix(line, "[bonsai] hook error: ") || !strings.Contains(line, "task.json") || !strings.HasSuffix(line, " · tell the user") {
+		t.Errorf("hook line = %q, want the error line naming the error and the file", line)
 	}
 }
 

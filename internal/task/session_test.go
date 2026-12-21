@@ -607,6 +607,15 @@ func TestSessionLine(t *testing.T) {
 	})
 }
 
+// TestHookErrorLine pins the error line as written: the error as the CLI
+// reports it, whole, between the fixed prefix and the one instruction.
+func TestHookErrorLine(t *testing.T) {
+	got := HookErrorLine(errors.New("parse .bonsai/tasks/x/task.json: boom"))
+	if want := "[bonsai] hook error: parse .bonsai/tasks/x/task.json: boom · tell the user"; got != want {
+		t.Errorf("HookErrorLine = %q; want %q", got, want)
+	}
+}
+
 // TestAdvanceClearsSessionBindings covers a task's end of life for its
 // sessions: reaching finished deletes every record naming the task and only
 // those; an advance that stops short, or fails its gate, leaves them alone.

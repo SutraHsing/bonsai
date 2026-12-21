@@ -595,8 +595,10 @@ type sessionStartOutput struct {
 // runSessionStartHook prints the one line naming the session's task — or
 // nothing. A hook must never make a session start worse: outside a bonsai
 // project, without a session id, or with nothing to say, it is silent and
-// exits 0 — and so is an unexpected error, which gets one line on stderr to
-// be found by. Only a usage error, a person typing in a terminal, exits
+// exits 0. An unexpected error exits 0 as well and is reported on stdout in
+// place of the line, for the agent to pass on: stdout is what the harness
+// reads back from a hook that exits 0 — ZCode, for one, sends that hook's
+// stderr nowhere. Only a usage error, a person typing in a terminal, exits
 // non-zero, through the regular path.
 //
 // The session id comes from the hook's stdin first, then the environment,
@@ -622,7 +624,7 @@ func runSessionStartHook(args []string, stdin io.Reader) error {
 	}
 	line, err := task.NewStore(root).SessionLine(prefix, id)
 	if err != nil {
-		return hookFailed(err)
+		line = task.HookErrorLine(err)
 	}
 	if line == "" {
 		return nil
@@ -636,8 +638,9 @@ func runSessionStartHook(args []string, stdin io.Reader) error {
 	return nil
 }
 
-// hookFailed reports an unexpected error from inside the hook on stderr, for
-// whoever goes looking, and swallows it so the hook still exits 0.
+// hookFailed reports a failure to write the hook's output on stderr, for
+// whoever goes looking, and swallows it so the hook still exits 0 — the one
+// error stdout cannot carry.
 func hookFailed(err error) error {
 	fmt.Fprintf(os.Stderr, "bonsai hook session-start: %v\n", err)
 	return nil
