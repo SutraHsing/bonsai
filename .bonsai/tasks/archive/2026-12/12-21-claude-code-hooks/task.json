@@ -1,0 +1,8 @@
+{
+  "status": "finished",
+  "title": "Adapt Claude Code hooks: register the SessionStart hook in .claude/settings.json",
+  "base": "8017a2bc36b38db62752bc20e3a4442b36ae0374",
+  "branch": "claude-code-hooks",
+  "worktree": "../bonsai-worktrees/12-21-claude-code-hooks",
+  "finishedAt": "2026-12-21T17:14:44+08:00"
+}
