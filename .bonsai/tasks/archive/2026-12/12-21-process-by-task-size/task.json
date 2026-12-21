@@ -1,0 +1,8 @@
+{
+  "status": "finished",
+  "title": "Scale the process to the task: docs and review chosen at planning and recorded in the task docs",
+  "base": "afb87dca973e26bf5da06e59155d526caf72e366",
+  "branch": "process-by-task-size",
+  "worktree": "../bonsai-worktrees/12-21-process-by-task-size",
+  "finishedAt": "2026-12-21T20:04:54+08:00"
+}
