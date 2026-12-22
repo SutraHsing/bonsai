@@ -1,0 +1,8 @@
+{
+  "status": "finished",
+  "title": "Guard skill and agent frontmatter as universal YAML",
+  "base": "b5af3a64178807b2b12a06a07223d20a4516c119",
+  "branch": "universal-frontmatter",
+  "worktree": "../bonsai-worktrees/12-23-universal-frontmatter",
+  "finishedAt": "2026-12-23T00:06:23+08:00"
+}
