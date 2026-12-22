@@ -30,12 +30,11 @@ import (
 // The SessionStart hook is registered in each selected platform's config
 // (.claude/settings.json, .zcode/config.json, .minimax/hooks.json): shared
 // configs edited in place, not whole-file assets, so they are neither hashed
-// nor among the
-// files. The manifest's hooks list is what tells update an entry went
-// missing — removed by hand, it is a conflict kept unregistered until forced,
-// like a kept file, and the record stays for as long. Deselecting a platform
-// takes its entry back out. Every hook config is read and checked before the
-// first write.
+// nor among the files. The manifest's hooks list is what tells update an
+// entry went missing — removed by hand, it is a conflict kept unregistered
+// until forced, like a kept file, and the record stays for as long.
+// Deselecting a platform takes its entry back out. Every hook config is read
+// and checked before the first write.
 func Update(dir, version string, src fs.FS, files []File, harness string, force bool, platforms []Platform) (Result, error) {
 	var res Result
 
