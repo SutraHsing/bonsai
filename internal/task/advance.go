@@ -48,8 +48,12 @@ func planningGate(root, dir string) error {
 // recorded as Worktree. Only that one transition takes it — the option is
 // refused, nothing written, from any later status — and empty leaves
 // everything as it was. finished is terminal; finishing→finished stamps
-// FinishedAt (RFC 3339) and drops the session records naming the task, so no
-// session is led back to it.
+// FinishedAt (RFC 3339) and moves the task directory to
+// .bonsai/tasks/archive/<YYYY-MM>/<name>, the month taken from the same
+// moment. Where the destination exists or the archive directory cannot be
+// created or the move fails, the task stays finishing and task.json is left
+// as it was. Only after the move does it drop the session records naming the
+// task, so no session is led back to it.
 func (s *Store) Advance(name, worktree string) (Task, error) {
 	t, err := s.load(name)
 	if err != nil {
@@ -83,16 +87,52 @@ func (s *Store) Advance(name, worktree string) (Task, error) {
 		}
 		t.Base, t.Branch = base, branch
 	}
+	from := t.Status
 	t.Status = nextStatus
 	if nextStatus == StatusFinished {
-		t.FinishedAt = time.Now().Format(time.RFC3339)
+		return s.archiveFinished(name, t, from)
 	}
 	if err := s.Save(name, t); err != nil {
 		return Task{}, err
 	}
-	if nextStatus == StatusFinished {
-		s.unbind(name)
+	return t, nil
+}
+
+// archiveFinished completes finishing→finished: it stamps FinishedAt and
+// writes task.json in place first, so a crash before the move leaves the task
+// findable by status, finished; then moves the task directory, task.json
+// along with it, to .bonsai/tasks/archive/<YYYY-MM>/<name> — month from the
+// same now as FinishedAt. The bytes read before the write are restored where
+// the move fails. Only a successful move unbinds the task's sessions.
+func (s *Store) archiveFinished(name string, t Task, from string) (Task, error) {
+	now := time.Now()
+	t.FinishedAt = now.Format(time.RFC3339)
+	month := now.Format("2006-01")
+	relDest := filepath.Join(".bonsai", "tasks", "archive", month, name)
+	dest := filepath.Join(s.tasksDir, "archive", month, name)
+
+	before, err := os.ReadFile(s.file(name))
+	if err != nil {
+		return Task{}, err
 	}
+	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+		return Task{}, fmt.Errorf("task %s: %s -> %s: creating archive directory: %w", name, from, t.Status, err)
+	}
+	if _, err := os.Lstat(dest); err == nil {
+		return Task{}, fmt.Errorf("task %s: %s -> %s: archive destination already exists: %s", name, from, t.Status, relDest)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return Task{}, fmt.Errorf("task %s: %s -> %s: checking archive destination: %w", name, from, t.Status, err)
+	}
+	if err := s.Save(name, t); err != nil {
+		return Task{}, err
+	}
+	if err := os.Rename(s.dir(name), dest); err != nil {
+		if restoreErr := os.WriteFile(s.file(name), before, 0o644); restoreErr != nil {
+			return Task{}, fmt.Errorf("task %s: moving task directory: %v; restoring task.json: %v", name, err, restoreErr)
+		}
+		return Task{}, fmt.Errorf("task %s: %s -> %s: moving task directory: %w", name, from, t.Status, err)
+	}
+	s.unbind(name)
 	return t, nil
 }
 

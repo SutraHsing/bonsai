@@ -38,7 +38,7 @@ commands:
   list                  list unfinished tasks
   status [task]         print a task's status, title, base, branch and worktree
   advance [--worktree <dir>] [task]
-                        move a task to its next status
+                        move a task to its next status; finished archives the task directory
   bind [--session <id>] <task>
                         bind this session to a task
   refs [task]           print the task docs' inline refs as JSONL
@@ -496,7 +496,21 @@ func runAdvance(args []string) error {
 	if t.Worktree != "" {
 		fmt.Printf("worktree: %s\n", t.Worktree)
 	}
+	if t.Status == task.StatusFinished {
+		fmt.Printf("archived: %s\n", archivePath(name, t.FinishedAt))
+	}
 	return nil
+}
+
+// archivePath is where Advance moved a finished task directory:
+// .bonsai/tasks/archive/<YYYY-MM>/<name>, the month read from finishedAt —
+// the same moment the directory's month came from.
+func archivePath(name, finishedAt string) string {
+	month := finishedAt
+	if len(month) > 7 {
+		month = month[:7]
+	}
+	return filepath.Join(".bonsai", "tasks", "archive", month, name)
 }
 
 // baseLine is the line under an advance's status for a task with a base: the

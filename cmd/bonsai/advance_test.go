@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // requireGit skips the test where git is not installed.
@@ -360,12 +361,115 @@ func TestAdvanceWorktreeOnlyWhenEnteringCoding(t *testing.T) {
 	}
 }
 
+// TestAdvanceToFinishedArchives covers the last transition through the CLI:
+// the advance prints the status, base and archived lines; the task directory
+// has moved under .bonsai/tasks/archive/<month>/ and is no longer listed; and
+// nothing was committed — the archive stays untracked in the worktree.
+func TestAdvanceToFinishedArchives(t *testing.T) {
+	root := gitProject(t)
+	dir := planTask(t, "demo", "Demo")
+	head := runGit(t, root, "rev-parse", "HEAD")
+	for _, status := range []string{"coding", "reviewing", "finishing"} {
+		out, err := captureStdout(t, func() error { return run([]string{"task", "advance", dir}) })
+		if err != nil {
+			t.Fatalf("advance to %s: %v", status, err)
+		}
+		if !strings.Contains(out, dir+" -> "+status+"\n") {
+			t.Errorf("advance to %s = %q, want the move named", status, out)
+		}
+	}
+
+	out, err := captureStdout(t, func() error { return run([]string{"task", "advance", dir}) })
+	if err != nil {
+		t.Fatalf("advance to finished: %v", err)
+	}
+	month := time.Now().Format("2006-01")
+	if want := dir + " -> finished\nbase: " + head + " on main\narchived: .bonsai/tasks/archive/" + month + "/" + dir + "\n"; out != want {
+		t.Errorf("advance = %q, want %q", out, want)
+	}
+	if _, err := os.Lstat(filepath.Join(".bonsai", "tasks", dir)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("active directory still there: lstat err = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(".bonsai", "tasks", "archive", month, dir)); err != nil {
+		t.Errorf("archive directory missing: %v", err)
+	}
+	out, err = captureStdout(t, func() error { return run([]string{"task", "list"}) })
+	if err != nil || out != "" {
+		t.Errorf("task list = %q, %v; want empty", out, err)
+	}
+	if count := runGit(t, root, "rev-list", "--count", "HEAD"); count != "1" {
+		t.Errorf("commit count = %s, want 1", count)
+	}
+	if status := runGit(t, root, "status", "--porcelain"); !strings.Contains(status, "?? .bonsai/") {
+		t.Errorf("git status = %q, want ?? .bonsai/", status)
+	}
+}
+
+// TestAdvanceToFinishedOutputOrderWithWorktree: a task with a worktree
+// reaches finished printing its status, base, worktree, then the archive
+// line — the archive line always last.
+func TestAdvanceToFinishedOutputOrderWithWorktree(t *testing.T) {
+	root := gitProject(t)
+	dir := planTask(t, "demo", "Demo")
+	wt := worktreeDir(root, dir)
+	runGit(t, root, "worktree", "add", "-q", "-b", "demo", wt, "main")
+	recorded := "../" + filepath.Base(root) + "-worktrees/" + dir
+	head := runGit(t, wt, "rev-parse", "HEAD")
+
+	out, err := captureStdout(t, func() error {
+		return run([]string{"task", "advance", "--worktree", recorded, dir})
+	})
+	if err != nil {
+		t.Fatalf("advance --worktree: %v", err)
+	}
+	if want := dir + " -> coding\nbase: " + head + " on demo\nworktree: " + recorded + "\n"; out != want {
+		t.Errorf("advance into coding = %q, want %q", out, want)
+	}
+	for _, status := range []string{"reviewing", "finishing"} {
+		out, err = captureStdout(t, func() error { return run([]string{"task", "advance", dir}) })
+		if err != nil {
+			t.Fatalf("advance to %s: %v", status, err)
+		}
+		if !strings.Contains(out, dir+" -> "+status+"\n") {
+			t.Errorf("advance to %s = %q, want the move named", status, out)
+		}
+	}
+	out, err = captureStdout(t, func() error { return run([]string{"task", "advance", dir}) })
+	if err != nil {
+		t.Fatalf("advance to finished: %v", err)
+	}
+	month := time.Now().Format("2006-01")
+	if want := dir + " -> finished\nbase: " + head + " on demo\nworktree: " + recorded + "\narchived: .bonsai/tasks/archive/" + month + "/" + dir + "\n"; out != want {
+		t.Errorf("advance = %q, want %q", out, want)
+	}
+}
+
+// TestAdvanceToFinishedBare: a task with no base and no worktree — written
+// straight to finishing — prints only the status line and the archive line.
+func TestAdvanceToFinishedBare(t *testing.T) {
+	chdirProject(t)
+	dir := newTask(t, "demo", "Demo")
+	taskJSON := filepath.Join(".bonsai", "tasks", dir, "task.json")
+	if err := os.WriteFile(taskJSON, []byte("{\n  \"status\": \"finishing\",\n  \"title\": \"Demo\"\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := captureStdout(t, func() error { return run([]string{"task", "advance", dir}) })
+	if err != nil {
+		t.Fatalf("advance to finished: %v", err)
+	}
+	month := time.Now().Format("2006-01")
+	if want := dir + " -> finished\narchived: .bonsai/tasks/archive/" + month + "/" + dir + "\n"; out != want {
+		t.Errorf("advance = %q, want %q", out, want)
+	}
+}
+
 // TestAdvanceUsageText pins the usage as written: the advance lines in the
 // task usage — the command on one line, its description on the next, where
 // every other description starts — the status line naming the worktree, and
 // the one-line usage of the command itself.
 func TestAdvanceUsageText(t *testing.T) {
-	if want := "  advance [--worktree <dir>] [task]\n" + strings.Repeat(" ", 24) + "move a task to its next status\n"; !strings.Contains(taskUsage, want) {
+	if want := "  advance [--worktree <dir>] [task]\n" + strings.Repeat(" ", 24) + "move a task to its next status; finished archives the task directory\n"; !strings.Contains(taskUsage, want) {
 		t.Errorf("taskUsage lacks\n%q\n%s", want, taskUsage)
 	}
 	if want := "  status [task]         print a task's status, title, base, branch and worktree\n"; !strings.Contains(taskUsage, want) {

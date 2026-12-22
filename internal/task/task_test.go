@@ -2,6 +2,7 @@ package task
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -119,8 +120,19 @@ func TestAdvanceLifecycle(t *testing.T) {
 			if got.Status != tt.want {
 				t.Errorf("status = %q, want %q", got.Status, tt.want)
 			}
-			if reloaded, err := s.Load("11-15-" + tt.from); err != nil || reloaded.Status != tt.want {
-				t.Errorf("task.json on disk = %+v (%v), want status %q", reloaded, err, tt.want)
+			var reloaded Task
+			var loadErr error
+			if tt.want == StatusFinished {
+				var data []byte
+				data, loadErr = os.ReadFile(filepath.Join(s.tasksDir, "archive", got.FinishedAt[:7], "11-15-"+tt.from, "task.json"))
+				if loadErr == nil {
+					loadErr = json.Unmarshal(data, &reloaded)
+				}
+			} else {
+				reloaded, loadErr = s.Load("11-15-" + tt.from)
+			}
+			if loadErr != nil || reloaded.Status != tt.want {
+				t.Errorf("task.json on disk = %+v (%v), want status %q", reloaded, loadErr, tt.want)
 			}
 			if tt.want == StatusFinished {
 				stamp, err := time.Parse(time.RFC3339, got.FinishedAt)
@@ -134,6 +146,227 @@ func TestAdvanceLifecycle(t *testing.T) {
 				t.Errorf("finishedAt = %q, want empty before finished", got.FinishedAt)
 			}
 		})
+	}
+}
+
+// TestAdvanceArchivesTask covers finishing→finished: the active directory is
+// gone, the task — docs verbatim, task.json finished with the returned
+// finishedAt — sits under .bonsai/tasks/archive/<YYYY-MM>/, and the archived
+// task is no longer found by Load, Resolve or List.
+func TestAdvanceArchivesTask(t *testing.T) {
+	s := newTestStore(t)
+	docs := map[string]string{
+		"prd.md":       "# PRD\n",
+		"implement.md": "# Implement\n",
+	}
+	addTask(t, s, "12-20-demo", StatusFinishing, docs)
+
+	got, err := s.Advance("12-20-demo", "")
+	if err != nil {
+		t.Fatalf("Advance: %v", err)
+	}
+	if got.Status != StatusFinished {
+		t.Errorf("status = %q, want %q", got.Status, StatusFinished)
+	}
+	if _, err := os.Lstat(s.dir("12-20-demo")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("active directory still there: lstat err = %v", err)
+	}
+	if _, err := time.Parse("2006-01", got.FinishedAt[:7]); err != nil {
+		t.Errorf("finishedAt[:7] %q is not a month: %v", got.FinishedAt[:7], err)
+	}
+	archive := filepath.Join(s.tasksDir, "archive", got.FinishedAt[:7], "12-20-demo")
+	for fn, content := range docs {
+		data, err := os.ReadFile(filepath.Join(archive, fn))
+		if err != nil {
+			t.Fatalf("reading archived %s: %v", fn, err)
+		}
+		if string(data) != content {
+			t.Errorf("archived %s = %q, want %q", fn, data, content)
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(archive, "task.json"))
+	if err != nil {
+		t.Fatalf("reading archived task.json: %v", err)
+	}
+	var archived Task
+	if err := json.Unmarshal(data, &archived); err != nil {
+		t.Fatalf("archived task.json: %v", err)
+	}
+	if archived.Status != StatusFinished || archived.FinishedAt != got.FinishedAt {
+		t.Errorf("archived task.json = %+v, want finished with finishedAt %q", archived, got.FinishedAt)
+	}
+	if _, err := s.Load("12-20-demo"); err == nil {
+		t.Error("Load still finds the archived task")
+	}
+	if _, err := s.Resolve("demo"); err == nil {
+		t.Error("Resolve still finds the archived task")
+	}
+	entries, err := s.List()
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	for _, e := range entries {
+		if e.Dir == "12-20-demo" {
+			t.Errorf("List still includes the archived task %q", e.Dir)
+		}
+	}
+}
+
+// TestAdvanceArchiveRefusals covers the ways the archive refuses before
+// moving: a destination that exists as a directory, a file, or a dangling
+// symlink, and a month path blocked by a plain file. Each leaves task.json
+// byte-identical, the task finishing, the binding in place, and whatever
+// stood at the destination untouched.
+func TestAdvanceArchiveRefusals(t *testing.T) {
+	tests := []struct {
+		name    string
+		setup   func(t *testing.T, dest string)
+		wantErr string
+		check   func(t *testing.T, dest string)
+	}{
+		{
+			name: "destination is a directory",
+			setup: func(t *testing.T, dest string) {
+				if err := os.MkdirAll(dest, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dest, "keep.txt"), []byte("keep\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantErr: "archive destination already exists",
+			check: func(t *testing.T, dest string) {
+				if data, err := os.ReadFile(filepath.Join(dest, "keep.txt")); err != nil || string(data) != "keep\n" {
+					t.Errorf("destination directory changed: %q, %v", data, err)
+				}
+			},
+		},
+		{
+			name: "destination is a file",
+			setup: func(t *testing.T, dest string) {
+				if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(dest, []byte("keep\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantErr: "archive destination already exists",
+			check: func(t *testing.T, dest string) {
+				if data, err := os.ReadFile(dest); err != nil || string(data) != "keep\n" {
+					t.Errorf("destination file changed: %q, %v", data, err)
+				}
+			},
+		},
+		{
+			name: "destination is a dangling symlink",
+			setup: func(t *testing.T, dest string) {
+				if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(filepath.Join(t.TempDir(), "missing"), dest); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantErr: "archive destination already exists",
+			check: func(t *testing.T, dest string) {
+				fi, err := os.Lstat(dest)
+				if err != nil || fi.Mode()&os.ModeSymlink == 0 {
+					t.Errorf("destination symlink gone: %v, %v", fi, err)
+				}
+				if target, err := os.Readlink(dest); err != nil || !strings.HasSuffix(target, "missing") {
+					t.Errorf("destination symlink target = %q, %v; want the original", target, err)
+				}
+			},
+		},
+		{
+			name: "month path is a file",
+			setup: func(t *testing.T, dest string) {
+				monthPath := filepath.Dir(dest)
+				if err := os.MkdirAll(filepath.Dir(monthPath), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(monthPath, []byte("blocked\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantErr: "creating archive directory",
+			check: func(t *testing.T, dest string) {
+				monthPath := filepath.Dir(dest)
+				if data, err := os.ReadFile(monthPath); err != nil || string(data) != "blocked\n" {
+					t.Errorf("month path file changed: %q, %v", data, err)
+				}
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newTestStore(t)
+			addTask(t, s, "12-20-demo", StatusFinishing, nil)
+			if err := s.Bind("12-20-demo", platformZCode, "sess_a"); err != nil {
+				t.Fatalf("Bind: %v", err)
+			}
+			dest := filepath.Join(s.tasksDir, "archive", time.Now().Format("2006-01"), "12-20-demo")
+			tt.setup(t, dest)
+			before := readTaskJSON(t, s, "12-20-demo")
+
+			_, err := s.Advance("12-20-demo", "")
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("Advance = %v, want an error naming %q", err, tt.wantErr)
+			}
+			if want := "task 12-20-demo: finishing -> finished: "; !strings.Contains(err.Error(), want) {
+				t.Errorf("error %q should start with %q", err, want)
+			}
+			if after := readTaskJSON(t, s, "12-20-demo"); !bytes.Equal(after, before) {
+				t.Errorf("task.json changed under a refused archive:\n%s", after)
+			}
+			if got, err := s.Load("12-20-demo"); err != nil || got.Status != StatusFinishing {
+				t.Errorf("Load = %+v, %v; want finishing", got, err)
+			}
+			if got, err := s.LookupBinding(platformZCode, "sess_a"); err != nil || got != "12-20-demo" {
+				t.Errorf("binding = %q, %v; want 12-20-demo", got, err)
+			}
+			tt.check(t, dest)
+		})
+	}
+}
+
+// TestAdvanceArchiveRenameFailureRestores covers a rename that fails after
+// task.json was written: the original bytes come back, the task stays
+// finishing in its active directory, and the session binding is kept.
+func TestAdvanceArchiveRenameFailureRestores(t *testing.T) {
+	s := newTestStore(t)
+	addTask(t, s, "12-20-demo", StatusFinishing, nil)
+	if err := s.Bind("12-20-demo", platformZCode, "sess_a"); err != nil {
+		t.Fatalf("Bind: %v", err)
+	}
+	archive := filepath.Join(s.tasksDir, "archive", time.Now().Format("2006-01"))
+	if err := os.MkdirAll(archive, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(archive, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(archive, 0o755) })
+	probe := filepath.Join(archive, ".probe")
+	if err := os.WriteFile(probe, []byte("x"), 0o644); err == nil {
+		os.Remove(probe)
+		t.Skip("archive directory is writable (running as root?)")
+	}
+	before := readTaskJSON(t, s, "12-20-demo")
+
+	_, err := s.Advance("12-20-demo", "")
+	if err == nil || !strings.Contains(err.Error(), "moving task directory") {
+		t.Fatalf("Advance = %v, want a moving task directory error", err)
+	}
+	if got, err := s.Load("12-20-demo"); err != nil || got.Status != StatusFinishing {
+		t.Errorf("Load = %+v, %v; want finishing in the active directory", got, err)
+	}
+	if after := readTaskJSON(t, s, "12-20-demo"); !bytes.Equal(after, before) {
+		t.Errorf("task.json changed after a failed move:\n%s", after)
+	}
+	if got, err := s.LookupBinding(platformZCode, "sess_a"); err != nil || got != "12-20-demo" {
+		t.Errorf("binding = %q, %v; want 12-20-demo", got, err)
 	}
 }
 
