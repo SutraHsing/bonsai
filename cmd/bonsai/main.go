@@ -66,6 +66,23 @@ func hookTrustLine(p assets.Platform) string {
 	return ""
 }
 
+// openCodeHookLine is what init and update say on a pass that wrote OpenCode's
+// plugin. OpenCode asks for no trust: it loads the plugin by itself, so the
+// one thing to tell the user is where the hook now lives and how it is
+// switched off.
+const openCodeHookLine = "OpenCode runs the SessionStart hook through .opencode/plugins/bonsai.js, which it loads by itself; to switch the hook off, add \"-bonsai.session-start\" to plugins in .opencode/opencode.json"
+
+// wroteOpenCodePlugin reports whether files — what a pass wrote — holds
+// OpenCode's plugin.
+func wroteOpenCodePlugin(files []assets.File) bool {
+	for _, f := range files {
+		if f.Path == assets.OpenCodePlugin {
+			return true
+		}
+	}
+	return false
+}
+
 func main() {
 	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
@@ -257,6 +274,9 @@ func runInitWith(args []string, stdin io.Reader) error {
 			fmt.Println(line)
 		}
 	}
+	if wroteOpenCodePlugin(res.Files) { // init selected opencode: the plugin was written
+		fmt.Println(openCodeHookLine)
+	}
 	fmt.Println("\nRestart the session, then run /bonsai-start")
 	return nil
 }
@@ -310,6 +330,9 @@ func runUpdate(args []string) error {
 		if line := hookTrustLine(p); line != "" {
 			fmt.Println(line)
 		}
+	}
+	if wroteOpenCodePlugin(res.Files) { // only when this pass wrote the plugin
+		fmt.Println(openCodeHookLine)
 	}
 	if n := len(res.Conflicts); n > 0 {
 		noun := "conflicts"
@@ -653,7 +676,9 @@ func runSessionStartHook(args []string, stdin io.Reader) error {
 	// CLAUDE_PROJECT_DIR, and neither drifts; MINIMAX_PROJECT_DIR is tried
 	// first so the intent is explicit on MCode, then CLAUDE_PROJECT_DIR, then
 	// the current directory when a candidate is unset, missing, or leads
-	// nowhere (ZCode sets no such variable).
+	// nowhere (ZCode sets no such variable). Bonsai's OpenCode plugin needs
+	// no anchor: it starts the hook in the project root, both variables
+	// cleared.
 	var root string
 	for _, dir := range []string{os.Getenv("MINIMAX_PROJECT_DIR"), os.Getenv("CLAUDE_PROJECT_DIR")} {
 		if dir == "" {

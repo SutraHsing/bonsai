@@ -33,6 +33,7 @@ var harness string
 var SyncedDirs = []string{
 	".agents/skills",
 	".claude/agents",
+	".opencode/plugins",
 }
 
 // SyncedFiles are repository-root files that sync copies into tree/ at a
@@ -43,6 +44,12 @@ var SyncedFiles = map[string]string{
 	"LICENSE":                 ".bonsai/LICENSE",
 	"THIRD_PARTY_LICENSES.md": ".bonsai/THIRD_PARTY_LICENSES.md",
 }
+
+// OpenCodePlugin is the OpenCode 2 plugin that runs the SessionStart hook —
+// that platform's stand-in for the hook config the others get, since OpenCode
+// hooks are plugins. An asset file like the agents: init writes it, update
+// syncs it, and cmd/bonsai names it in what they say about the hook.
+const OpenCodePlugin = ".opencode/plugins/bonsai.js"
 
 // FS returns the embedded assets keyed by target-project-relative paths.
 func FS() fs.FS {

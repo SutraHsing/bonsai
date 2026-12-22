@@ -37,9 +37,11 @@ type Result struct {
 // Writing order: .bonsai/tasks/, asset files, symlinks, AGENTS.md, CLAUDE.md,
 // the SessionStart hook entries in the selected platforms' configs
 // (.claude/settings.json, .zcode/config.json, .minimax/hooks.json), and
-// assets.json last so the manifest describes a fully written tree. The hook
-// configs are read and checked before the first write: one that is not the
-// shape the hook needs is an error that leaves nothing half-installed.
+// assets.json last so the manifest describes a fully written tree. OpenCode's
+// hook is the asset file .opencode/plugins/bonsai.js, written with the other
+// asset files. The hook configs are read and checked before the first write:
+// one that is not the shape the hook needs is an error that leaves nothing
+// half-installed.
 // Init refuses to run over an existing install record: rerunning would
 // rewrite user-modified assets without asking. bonsai update is the sync
 // path for an installed project.

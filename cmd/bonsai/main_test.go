@@ -217,6 +217,7 @@ func TestRunInitPlatformFlags(t *testing.T) {
 				".opencode/agents/bonsai-coder.md",
 				".opencode/agents/bonsai-doc-reviewer.md",
 				".opencode/agents/bonsai-reviewer.md",
+				".opencode/plugins/bonsai.js",
 				".codex/agents/bonsai-coder.toml",
 				".codex/agents/bonsai-doc-reviewer.toml",
 				".codex/agents/bonsai-reviewer.toml",
@@ -260,8 +261,8 @@ func TestRunInitPlatformFlags(t *testing.T) {
 		if want := []string{"claude", "opencode", "codex", "zcode", "mcode"}; !reflect.DeepEqual(m.Platforms, want) {
 			t.Errorf("manifest platforms = %v, want %v", m.Platforms, want)
 		}
-		if len(m.Files) != 22 {
-			t.Errorf("manifest lists %d files, want 22", len(m.Files))
+		if len(m.Files) != 23 {
+			t.Errorf("manifest lists %d files, want 23", len(m.Files))
 		}
 		if !pathExists(t, dir, "CLAUDE.md") || !pathExists(t, dir, ".zcode/agents/bonsai-coder.md") {
 			t.Error("all should install CLAUDE.md and the zcode files")

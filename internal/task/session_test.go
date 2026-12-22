@@ -59,6 +59,39 @@ func TestSessionIdentity(t *testing.T) {
 			"", "",
 		},
 		{
+			"OpenCode",
+			map[string]string{"OPENCODE": "1", "OPENCODE_SESSION_ID": "ses_a"},
+			"ses_a", platformOpenCode,
+		},
+		{
+			"nested: OPENCODE wins over CLAUDECODE, MCode's flags, and ZCode's id",
+			map[string]string{
+				"OPENCODE": "1", "OPENCODE_SESSION_ID": "ses_a",
+				"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "sess_c",
+				"MCODE_APP_SCHEME": "minimax-cn", "MINIMAX_HOOKS_DIR": "/tmp/p/.minimax", "MINIMAX_PROJECT_DIR": "/tmp/p",
+				"ZCODE_SESSION_ID": "sess_z", "CLAUDE_SESSION_ID": "sess_z",
+			},
+			"ses_a", platformOpenCode,
+		},
+		{
+			"empty OPENCODE counts as unset",
+			map[string]string{"OPENCODE": "", "OPENCODE_SESSION_ID": "ses_a", "ZCODE_SESSION_ID": "sess_z"},
+			"sess_z", platformZCode,
+		},
+		{
+			"OPENCODE with no id voids the source, falling back to no harness",
+			map[string]string{
+				"OPENCODE": "1", "OPENCODE_SESSION_ID": "",
+				"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "sess_c", "ZCODE_SESSION_ID": "sess_z",
+			},
+			"", "",
+		},
+		{
+			"invalid OpenCode id voids the source, platform included",
+			map[string]string{"OPENCODE": "1", "OPENCODE_SESSION_ID": "../x", "ZCODE_SESSION_ID": "sess_z"},
+			"", "",
+		},
+		{
 			"ZCode",
 			map[string]string{"ZCODE_SESSION_ID": "sess_z", "CLAUDE_SESSION_ID": "sess_z"},
 			"sess_z", platformZCode,
@@ -402,6 +435,14 @@ func TestLookupBindingNames(t *testing.T) {
 		{"mcode finds claude's record", platformClaude, PlatformMCode},
 		{"zcode finds mcode's record", PlatformMCode, platformZCode},
 		{"mcode finds zcode's record", platformZCode, PlatformMCode},
+		{"unprefixed finds opencode's record", platformOpenCode, ""},
+		{"opencode finds the unprefixed record", "", platformOpenCode},
+		{"opencode finds zcode's record", platformZCode, platformOpenCode},
+		{"zcode finds opencode's record", platformOpenCode, platformZCode},
+		{"opencode finds claude's record", platformClaude, platformOpenCode},
+		{"claude finds opencode's record", platformOpenCode, platformClaude},
+		{"opencode finds mcode's record", PlatformMCode, platformOpenCode},
+		{"mcode finds opencode's record", platformOpenCode, PlatformMCode},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -510,17 +551,18 @@ func TestLookupBindingUnreadableExactMCode(t *testing.T) {
 }
 
 // TestBindingNames pins the candidate order: the exact name first, then
-// <id>.json, zcode-<id>.json, claude-<id>.json, mcode-<id>.json, skipping the
-// one that is already the exact name.
+// <id>.json, zcode-<id>.json, claude-<id>.json, mcode-<id>.json,
+// opencode-<id>.json, skipping the one that is already the exact name.
 func TestBindingNames(t *testing.T) {
 	tests := []struct {
 		prefix, id string
 		want       []string
 	}{
-		{"", "s", []string{"s.json", "zcode-s.json", "claude-s.json", "mcode-s.json"}},
-		{platformZCode, "s", []string{"zcode-s.json", "s.json", "claude-s.json", "mcode-s.json"}},
-		{platformClaude, "s", []string{"claude-s.json", "s.json", "zcode-s.json", "mcode-s.json"}},
-		{PlatformMCode, "s", []string{"mcode-s.json", "s.json", "zcode-s.json", "claude-s.json"}},
+		{"", "s", []string{"s.json", "zcode-s.json", "claude-s.json", "mcode-s.json", "opencode-s.json"}},
+		{platformZCode, "s", []string{"zcode-s.json", "s.json", "claude-s.json", "mcode-s.json", "opencode-s.json"}},
+		{platformClaude, "s", []string{"claude-s.json", "s.json", "zcode-s.json", "mcode-s.json", "opencode-s.json"}},
+		{PlatformMCode, "s", []string{"mcode-s.json", "s.json", "zcode-s.json", "claude-s.json", "opencode-s.json"}},
+		{platformOpenCode, "s", []string{"opencode-s.json", "s.json", "zcode-s.json", "claude-s.json", "mcode-s.json"}},
 	}
 	for _, tt := range tests {
 		if got := bindingNames(tt.prefix, tt.id); !reflect.DeepEqual(got, tt.want) {

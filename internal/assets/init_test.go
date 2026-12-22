@@ -126,11 +126,12 @@ func TestInitFreshProject(t *testing.T) {
 			t.Errorf("%s missing from the manifest or differing from the embedded copy", f.Path)
 		}
 	}
-	// 22 files: 8 under .agents/skills (five phase/entry skills plus the
+	// 23 files: 8 under .agents/skills (five phase/entry skills plus the
 	// writing-for-agents trio), plus the three agents rendered for each of the
-	// four platforms, plus the two license notices under .bonsai/.
-	if len(m.Files) != 22 {
-		t.Errorf("manifest lists %d files, want 22", len(m.Files))
+	// four platforms, the OpenCode plugin, and the two license notices under
+	// .bonsai/.
+	if len(m.Files) != 23 {
+		t.Errorf("manifest lists %d files, want 23", len(m.Files))
 	}
 	if got, want := m.Platforms, []string{"claude", "opencode", "codex", "zcode", "mcode"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("manifest platforms = %v, want %v", got, want)
@@ -145,6 +146,7 @@ func TestInitFreshProject(t *testing.T) {
 		".opencode/agents/bonsai-coder.md",
 		".opencode/agents/bonsai-doc-reviewer.md",
 		".opencode/agents/bonsai-reviewer.md",
+		".opencode/plugins/bonsai.js",
 		".codex/agents/bonsai-coder.toml",
 		".codex/agents/bonsai-doc-reviewer.toml",
 		".codex/agents/bonsai-reviewer.toml",
@@ -236,6 +238,7 @@ func TestInitPlatformSubset(t *testing.T) {
 		".opencode/agents/bonsai-coder.md",
 		".opencode/agents/bonsai-doc-reviewer.md",
 		".opencode/agents/bonsai-reviewer.md",
+		".opencode/plugins/bonsai.js",
 		".codex/agents/bonsai-coder.toml",
 		".codex/agents/bonsai-doc-reviewer.toml",
 		".codex/agents/bonsai-reviewer.toml",
@@ -244,9 +247,9 @@ func TestInitPlatformSubset(t *testing.T) {
 			t.Errorf("manifest missing %s", p)
 		}
 	}
-	// 8 shared skill files + 3 opencode + 3 codex + 2 license notices.
-	if len(m.Files) != 16 {
-		t.Errorf("manifest lists %d files, want 16", len(m.Files))
+	// 8 shared skill files + 3 opencode + its plugin + 3 codex + 2 license notices.
+	if len(m.Files) != 17 {
+		t.Errorf("manifest lists %d files, want 17", len(m.Files))
 	}
 }
 

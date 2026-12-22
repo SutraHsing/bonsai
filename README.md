@@ -45,6 +45,12 @@ it with `/hooks`. To switch the Claude Code hook off, delete its entry or set
 `"disableAllHooks": true` in `.claude/settings.json`. ZCode asks you to trust
 the workspace's hooks at the next session start — trust it once; to switch the
 hook off, set `"enabled": false` on its entry in `.zcode/config.json`. MiniMax Code reads its project hook from `.minimax/hooks.json` and injects its plain-text output; turn the hook on once in MCode's Settings → Hooks → Project — editing the entry switches it off again.
+OpenCode has no hook config of its own — its hooks are plugins — so for
+`opencode` the same line comes from the plugin `bonsai init` installs at
+`.opencode/plugins/bonsai.js`. OpenCode loads it by itself; it runs before the
+first request of each turn and names the session's task or points to
+`/bonsai-start`. To switch it off, add `"-bonsai.session-start"` to `plugins` in
+`.opencode/opencode.json` (or in whichever `opencode.json(c)` you already keep).
 Restart your agent session and run `/bonsai-start`.
 
 Commit `.bonsai/assets.json` and the two license files beside it, and when

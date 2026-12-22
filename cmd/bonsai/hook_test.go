@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,13 +15,17 @@ import (
 )
 
 // sessionVars are the harness's session variables, which go test inherits
-// inside a ZCode, Claude Code, or MCode session — plus the project anchors,
-// which would otherwise steer the hook to the enclosing project; every "no
+// inside an OpenCode, ZCode, Claude Code, or MCode session — plus the project
+// anchors, which would otherwise steer the hook to the enclosing project; every "no
 // session" or "no project root" assertion clears them all first. MCode's Bash
 // shell carries MCODE_APP_SCHEME and its hook subprocess MINIMAX_HOOKS_DIR and
 // MINIMAX_PROJECT_DIR; leaving them set would send the old tests into the
-// plain-text output and mcode-prefix branches and fail them.
+// plain-text output and mcode-prefix branches and fail them. OpenCode's shell
+// tool sets OPENCODE and OPENCODE_SESSION_ID on every command it runs, go
+// test among them, and they are read before any other harness's: left set,
+// every "no session" test would find the session running the tests.
 var sessionVars = []string{
+	"OPENCODE", "OPENCODE_SESSION_ID",
 	"ZCODE_SESSION_ID", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDECODE",
 	"MCODE_APP_SCHEME", "MINIMAX_HOOKS_DIR", "MINIMAX_PROJECT_DIR",
 	"CLAUDE_PROJECT_DIR",
@@ -1143,4 +1148,272 @@ func TestHookSessionStartMCodeCandidateRecord(t *testing.T) {
 	if want := hookJSON("[bonsai] session task: " + dir + " (planning) → bonsai-plan"); stdout != want {
 		t.Errorf("hook stdout = %q\nwant %q", stdout, want)
 	}
+}
+
+// opencodeSession is the environment of a command OpenCode's shell tool
+// runs: both variables on every command, read before any other harness's.
+func opencodeSession(t *testing.T) {
+	t.Helper()
+	t.Setenv("OPENCODE", "1")
+	t.Setenv("OPENCODE_SESSION_ID", "ses_a")
+}
+
+// opencodeHookInput is the SessionStart hook's stdin as Bonsai's OpenCode
+// plugin sends it: the session id — on stdin and in the environment, one
+// and the same — and the project root as cwd.
+const opencodeHookInput = `{"session_id":"ses_a","hook_event_name":"SessionStart","cwd":"/tmp/p"}`
+
+// lastLine is the final line of a command's output, its newline included.
+func lastLine(out string) string {
+	return out[strings.LastIndex(strings.TrimSuffix(out, "\n"), "\n")+1:]
+}
+
+// cwd is the test's working directory.
+func cwd(t *testing.T) string {
+	t.Helper()
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return wd
+}
+
+// TestBindOpenCodePrefixedRecord covers OpenCode's binding, which needs no
+// --session: the id is the one OpenCode's shell tool puts on every command,
+// the record carries the opencode prefix, and a Claude Code session's
+// variables, inherited from whatever started the server, move nothing.
+func TestBindOpenCodePrefixedRecord(t *testing.T) {
+	noSession(t)
+	opencodeSession(t)
+	chdirProject(t)
+	dir := newTask(t, "demo", "Demo")
+	sessions := filepath.Join(".bonsai", ".runtime", "sessions")
+
+	bindTask(t, dir+" -> session ses_a\n", "demo")
+	data, err := os.ReadFile(filepath.Join(sessions, "opencode-ses_a.json"))
+	if err != nil {
+		t.Fatalf("reading the record: %v", err)
+	}
+	if want := "{\n  \"task\": \"" + dir + "\"\n}\n"; string(data) != want {
+		t.Errorf("record = %q, want %q", data, want)
+	}
+	if _, err := os.Stat(filepath.Join(sessions, "ses_a.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("an unprefixed ses_a.json was written, stat err = %v", err)
+	}
+
+	// Inside a server that inherited a Claude Code session's variables:
+	// OPENCODE is read first, and the same record is written again.
+	t.Setenv("CLAUDECODE", "1")
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "sess_c")
+	bindTask(t, dir+" -> session ses_a\n", "demo")
+	if _, err := os.Stat(filepath.Join(sessions, "claude-sess_c.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a record was written under the inherited Claude Code id, stat err = %v", err)
+	}
+	if files, err := os.ReadDir(sessions); err != nil || len(files) != 1 {
+		t.Errorf("%d record files (%v), want the one of the OpenCode session", len(files), err)
+	}
+}
+
+// TestHookSessionStartOpenCode covers the hook as Bonsai's OpenCode plugin
+// runs it — the session id on stdin and in the environment, one and the
+// same — and the candidate names: a record a bonsai that knows no OpenCode
+// wrote without the prefix is read just the same.
+func TestHookSessionStartOpenCode(t *testing.T) {
+	noSession(t)
+	opencodeSession(t)
+	chdirProject(t)
+	dir := newTask(t, "demo", "Demo")
+	bindTask(t, dir+" -> session ses_a\n", "demo")
+	want := hookJSON("[bonsai] session task: " + dir + " (planning) → bonsai-plan")
+
+	stdout, stderr, err := captureOutput(t, withStdin(strings.NewReader(opencodeHookInput)))
+	if err != nil || stderr != "" || stdout != want {
+		t.Errorf("hook = %q, %q, %v; want %q", stdout, stderr, err, want)
+	}
+
+	sessions := filepath.Join(".bonsai", ".runtime", "sessions")
+	if err := os.Rename(filepath.Join(sessions, "opencode-ses_a.json"), filepath.Join(sessions, "ses_a.json")); err != nil {
+		t.Fatal(err)
+	}
+	stdout, stderr, err = captureOutput(t, withStdin(strings.NewReader(opencodeHookInput)))
+	if err != nil || stderr != "" || stdout != want {
+		t.Errorf("hook over the unprefixed record = %q, %q, %v; want %q", stdout, stderr, err, want)
+	}
+}
+
+// TestRunInitOpenCodeHookLine covers where init says the hook now lives on
+// OpenCode: once, after the other platforms' trust lines and before the
+// restart hint, whenever opencode is selected — and never without it.
+func TestRunInitOpenCodeHookLine(t *testing.T) {
+	init := func(t *testing.T, platforms string) string {
+		t.Helper()
+		t.Chdir(t.TempDir())
+		out, err := captureStdout(t, func() error {
+			return runInitWith([]string{"--platform", platforms}, strings.NewReader(""))
+		})
+		if err != nil {
+			t.Fatalf("init: %v", err)
+		}
+		return out
+	}
+
+	t.Run("opencode selected", func(t *testing.T) {
+		out := init(t, "opencode")
+		if n := strings.Count(out, openCodeHookLine); n != 1 {
+			t.Errorf("%d OpenCode hook lines, want 1:\n%s", n, out)
+		}
+		if line, restart := strings.Index(out, openCodeHookLine), strings.Index(out, "Restart the session"); line < 0 || restart < line {
+			t.Errorf("the hook line should come before the restart hint:\n%s", out)
+		}
+	})
+
+	t.Run("all selected: after the trust lines", func(t *testing.T) {
+		out := init(t, "all")
+		if n := strings.Count(out, openCodeHookLine); n != 1 {
+			t.Errorf("%d OpenCode hook lines, want 1:\n%s", n, out)
+		}
+		line := strings.Index(out, openCodeHookLine)
+		for _, p := range []assets.Platform{assets.PlatformClaude, assets.PlatformZCode, assets.PlatformMCode} {
+			if trust := strings.Index(out, hookTrustLine(p)); trust < 0 || line < trust {
+				t.Errorf("the %s trust line should come before the OpenCode hook line:\n%s", p, out)
+			}
+		}
+	})
+
+	t.Run("opencode not selected", func(t *testing.T) {
+		out := init(t, "codex")
+		if strings.Contains(out, openCodeHookLine) {
+			t.Errorf("init without opencode announced its plugin:\n%s", out)
+		}
+	})
+}
+
+// TestRunUpdateOpenCodeHookLine covers update's side for OpenCode: the hook
+// line only on a pass that wrote the plugin — not on a clean pass, not on a
+// conflict, where the summary stays the last line; yes once --force puts
+// the plugin back; never on a pass that retires it; and yes on a pass that
+// installs it anew, whether opencode was just selected or the manifest
+// simply predates the plugin.
+func TestRunUpdateOpenCodeHookLine(t *testing.T) {
+	init := func(t *testing.T, platforms string) {
+		t.Helper()
+		t.Chdir(t.TempDir())
+		if _, err := captureStdout(t, func() error {
+			return runInitWith([]string{"--platform", platforms}, strings.NewReader(""))
+		}); err != nil {
+			t.Fatalf("init: %v", err)
+		}
+	}
+	update := func(t *testing.T, args ...string) (string, error) {
+		t.Helper()
+		return captureStdout(t, func() error { return run(append([]string{"update"}, args...)) })
+	}
+	const plugin = assets.OpenCodePlugin
+
+	t.Run("clean, then removed, then forced back", func(t *testing.T) {
+		init(t, "opencode")
+		out, err := update(t)
+		if err != nil {
+			t.Fatalf("clean update: %v", err)
+		}
+		if strings.Contains(out, openCodeHookLine) {
+			t.Errorf("a clean update announced the plugin:\n%s", out)
+		}
+
+		if err := os.Remove(filepath.FromSlash(plugin)); err != nil {
+			t.Fatal(err)
+		}
+		out, err = update(t)
+		var ec *exitError
+		if !errors.As(err, &ec) || ec.code != 1 {
+			t.Fatalf("update over the removed plugin = %v, want exit code 1", err)
+		}
+		if strings.Contains(out, openCodeHookLine) {
+			t.Errorf("a conflicted update announced the plugin:\n%s", out)
+		}
+		if last := lastLine(out); last != "1 conflict (use --force to overwrite): "+plugin+"\n" {
+			t.Errorf("last line = %q, want the conflict summary", last)
+		}
+
+		out, err = update(t, "--force")
+		if err != nil {
+			t.Fatalf("update --force: %v", err)
+		}
+		if !strings.Contains(out, openCodeHookLine) {
+			t.Errorf("update --force wrote the plugin without saying so:\n%s", out)
+		}
+	})
+
+	t.Run("retired with the platform", func(t *testing.T) {
+		init(t, "opencode")
+		out, err := update(t, "--platform", "codex")
+		if err != nil {
+			t.Fatalf("update --platform codex: %v", err)
+		}
+		if strings.Contains(out, openCodeHookLine) {
+			t.Errorf("an update that retired the plugin announced it:\n%s", out)
+		}
+		if !strings.Contains(out, "- "+plugin+"\n") {
+			t.Errorf("update should list the removed plugin:\n%s", out)
+		}
+	})
+
+	// newlyInstalled is what a first install comes to, however it was
+	// reached: the plugin on disk, its line said, and its entry in the
+	// manifest.
+	newlyInstalled := func(t *testing.T, out string) {
+		t.Helper()
+		if !strings.Contains(out, openCodeHookLine) {
+			t.Errorf("update wrote the plugin without saying so:\n%s", out)
+		}
+		if !pathExists(t, cwd(t), plugin) {
+			t.Error("update should have written the plugin")
+		}
+		if !slices.Contains(manifestPaths(readTestManifest(t, cwd(t))), plugin) {
+			t.Errorf("the manifest should list %s", plugin)
+		}
+	}
+
+	t.Run("opencode newly selected", func(t *testing.T) {
+		init(t, "codex")
+		out, err := update(t, "--platform", "opencode")
+		if err != nil {
+			t.Fatalf("update --platform opencode: %v", err)
+		}
+		newlyInstalled(t, out)
+	})
+
+	t.Run("a manifest that predates the plugin", func(t *testing.T) {
+		init(t, "opencode")
+		// Back to what a bonsai without the plugin leaves behind: the file
+		// gone, and its entry gone from the manifest.
+		if err := os.Remove(filepath.FromSlash(plugin)); err != nil {
+			t.Fatal(err)
+		}
+		type file = struct {
+			Path   string `json:"path"`
+			SHA256 string `json:"sha256"`
+		}
+		m := readTestManifest(t, cwd(t))
+		m.Files = slices.DeleteFunc(m.Files, func(f file) bool { return f.Path == plugin })
+		data, err := json.MarshalIndent(m, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(".bonsai", "assets.json"), append(data, '\n'), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if pathExists(t, cwd(t), plugin) {
+			t.Fatal("the plugin is still on disk; the fixture is not an install that predates it")
+		}
+		if slices.Contains(manifestPaths(readTestManifest(t, cwd(t))), plugin) {
+			t.Fatal("the manifest still lists the plugin; the fixture is not an install that predates it")
+		}
+
+		out, err := update(t)
+		if err != nil {
+			t.Fatalf("update: %v", err)
+		}
+		newlyInstalled(t, out)
+	})
 }

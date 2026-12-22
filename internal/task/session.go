@@ -13,20 +13,29 @@ import (
 // unidentified harness gets no prefix. PlatformMCode is exported for
 // cmd/bonsai, which formats the hook's output by platform.
 const (
-	platformClaude = "claude"
-	platformZCode  = "zcode"
-	PlatformMCode  = "mcode"
+	platformClaude   = "claude"
+	platformZCode    = "zcode"
+	PlatformMCode    = "mcode"
+	platformOpenCode = "opencode"
 )
 
 // SessionIdentity reads the session id and its platform from the harness
-// environment through getenv, an empty value counting as unset. The harness
-// is told first and only then is its own variable read: a Claude Code started
-// from a ZCode session inherits ZCode's CLAUDE_SESSION_ID, so two different
-// ids sit side by side, and reading CLAUDE_SESSION_ID first would bind the
-// Claude Code session to the ZCode id. MCode comes before ZCODE_SESSION_ID
-// for the same reason: an MCode session started inside ZCode inherits ZCode's
-// id, and binding the MCode session to it would tie it to the outer session.
+// environment through getenv, an empty value counting as unset. OpenCode
+// comes first: its shell tool sets OPENCODE and OPENCODE_SESSION_ID on every
+// command it runs, which is to say that it is OpenCode running this command
+// now, whereas CLAUDECODE may only be there because the OpenCode server
+// inherits the environment of whatever session started it. The price is
+// known and taken: a Claude Code, ZCode, or MCode started from an OpenCode
+// session's shell inherits both variables, passes for OpenCode, and binds
+// to the outer OpenCode session's id. Then the harness is told and only
+// after that is its own variable read: a Claude Code started from a ZCode
+// session inherits ZCode's CLAUDE_SESSION_ID, so two different ids sit side
+// by side, and reading CLAUDE_SESSION_ID first would bind the Claude Code
+// session to the ZCode id. MCode comes before ZCODE_SESSION_ID for the same
+// reason: an MCode session started inside ZCode inherits ZCode's id, and
+// binding the MCode session to it would tie it to the outer session.
 //
+//	OPENCODE set          OpenCode, OPENCODE_SESSION_ID, platform opencode
 //	CLAUDECODE set        Claude Code, CLAUDE_CODE_SESSION_ID, platform claude
 //	else MCode flag set   MCode, no id, platform mcode
 //	else ZCODE_SESSION_ID ZCode, that value, platform zcode
@@ -41,6 +50,8 @@ const (
 // back empty rather than fall through to the next harness's variable.
 func SessionIdentity(getenv func(string) string) (id, platform string) {
 	switch {
+	case getenv("OPENCODE") != "":
+		return takeSessionID(getenv("OPENCODE_SESSION_ID"), platformOpenCode)
 	case getenv("CLAUDECODE") != "":
 		return takeSessionID(getenv("CLAUDE_CODE_SESSION_ID"), platformClaude)
 	case getenv("MCODE_APP_SCHEME") != "" || getenv("MINIMAX_HOOKS_DIR") != "" || getenv("MINIMAX_PROJECT_DIR") != "":
@@ -144,10 +155,11 @@ func sessionFile(prefix, id string) string {
 
 // bindingNames lists the names a session's record may have: the exact one
 // first, then the others of <id>.json, zcode-<id>.json, claude-<id>.json,
-// mcode-<id>.json. bind and the hook can disagree about the platform (an id
-// picked from stdin carries no prefix; bind's comes from the environment), and
-// the record has to be found either way. The names are spelled out rather
-// than matched by suffix: a -<id>.json glob would also catch zcode-a-<id>.json.
+// mcode-<id>.json, opencode-<id>.json. bind and the hook can disagree about
+// the platform (an id picked from stdin carries no prefix; bind's comes from
+// the environment), and the record has to be found either way. The names are
+// spelled out rather than matched by suffix: a -<id>.json glob would also
+// catch zcode-a-<id>.json.
 func bindingNames(prefix, id string) []string {
 	names := []string{sessionFile(prefix, id)}
 	for _, candidate := range []string{
@@ -155,6 +167,7 @@ func bindingNames(prefix, id string) []string {
 		platformZCode + "-" + id + ".json",
 		platformClaude + "-" + id + ".json",
 		PlatformMCode + "-" + id + ".json",
+		platformOpenCode + "-" + id + ".json",
 	} {
 		if candidate != names[0] {
 			names = append(names, candidate)
