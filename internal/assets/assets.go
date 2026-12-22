@@ -34,6 +34,15 @@ var SyncedDirs = []string{
 	".claude/agents",
 }
 
+// SyncedFiles are repository-root files that sync copies into tree/ at a
+// different path: the root path is the key, the install path the value. init
+// installs the license notices into .bonsai/, so a project that commits that
+// directory carries them.
+var SyncedFiles = map[string]string{
+	"LICENSE":                 ".bonsai/LICENSE",
+	"THIRD_PARTY_LICENSES.md": ".bonsai/THIRD_PARTY_LICENSES.md",
+}
+
 // FS returns the embedded assets keyed by target-project-relative paths
 // (.agents/skills/..., .claude/agents/...).
 func FS() fs.FS {

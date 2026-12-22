@@ -47,12 +47,12 @@ the workspace's hooks at the next session start — trust it once; to switch the
 hook off, set `"enabled": false` on its entry in `.zcode/config.json`. MiniMax Code reads its project hook from `.minimax/hooks.json` and injects its plain-text output; turn the hook on once in MCode's Settings → Hooks → Project — editing the entry switches it off again.
 Restart your agent session and run `/bonsai-start`.
 
-Commit `.bonsai/assets.json`, and when `claude` or `mcode` is selected
-`.claude/settings.json` or `.minimax/hooks.json`: the manifest is the baseline
-`bonsai update` syncs your installed assets against when a newer binary ships
-changes — locally modified files are kept and reported, `--force` overwrites
-them (this repository gitignores its own copies; the asset source keeps no
-install record).
+Commit `.bonsai/assets.json` and the two license files beside it, and when
+`claude` or `mcode` is selected `.claude/settings.json` or
+`.minimax/hooks.json`: the manifest is the baseline `bonsai update` syncs your
+installed assets against when a newer binary ships changes — locally modified
+files are kept and reported, `--force` overwrites them (this repository
+gitignores its own manifest; the asset source keeps no install record).
 
 `bonsai task` owns the task lifecycle: `new <slug> <title>` opens a task,
 `advance [task]` moves it to its next status, refusing the move when its gate
@@ -77,3 +77,10 @@ looking.
    never the backbone of the workflow.
 4. **One Go binary** — CLI and hooks alike ship as one fast, static,
    dependency-light binary. No runtime to install, no script sprawl.
+
+## License
+
+MIT. `bonsai init` installs this license as `.bonsai/LICENSE`, with
+`THIRD_PARTY_LICENSES.md` beside it — the notice for the one third-party skill
+it ships, Matt Pocock's `writing-for-agents` (MIT). Commit both with the
+manifest: they carry the notices for the assets a project installs.

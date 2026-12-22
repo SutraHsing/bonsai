@@ -32,7 +32,7 @@ func TestTreeMatchesCanonicalCopies(t *testing.T) {
 		if d.IsDir() || isRenderedPath(path) {
 			return nil
 		}
-		want, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(path)))
+		want, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(canonicalPath(path))))
 		if err != nil {
 			t.Errorf("embedded %s has no canonical copy at the root: %v", path, err)
 			return nil
@@ -49,6 +49,18 @@ func TestTreeMatchesCanonicalCopies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// canonicalPath maps an embedded path to the path of its canonical root
+// copy: an install path of SyncedFiles resolves to its root file, any other
+// path is its own.
+func canonicalPath(path string) string {
+	for rootPath, installPath := range SyncedFiles {
+		if path == installPath {
+			return rootPath
+		}
+	}
+	return path
 }
 
 // isRenderedPath reports whether path is a generated platform copy rather than
@@ -136,6 +148,11 @@ func TestEveryCanonicalAssetIsEmbedded(t *testing.T) {
 		})
 		if err != nil {
 			t.Fatal(err)
+		}
+	}
+	for _, installPath := range SyncedFiles {
+		if !embedded[installPath] {
+			t.Errorf("%s is not embedded; run go generate ./internal/assets", installPath)
 		}
 	}
 }

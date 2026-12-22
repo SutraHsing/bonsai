@@ -1023,3 +1023,105 @@ func TestUpdateRemovePlatformModifiedConflict(t *testing.T) {
 		t.Errorf("rerun Conflicts = %v, want %v", res.Conflicts, want)
 	}
 }
+
+// writePreLicenseBaseline lays down an install from before the license
+// notices shipped, built from the embedded set: every file outside .bonsai/
+// is on disk and in the manifest, and AGENTS.md carries the harness block.
+// The manifest records all five platforms — without a platforms list update
+// reads the install as Claude-only and retires the other platforms' agent
+// files, which this baseline does have on disk.
+func writePreLicenseBaseline(t *testing.T, dir string) {
+	t.Helper()
+	files, err := Manifest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var base []File
+	for _, f := range files {
+		if strings.HasPrefix(f.Path, ".bonsai/") {
+			continue
+		}
+		data, err := fs.ReadFile(FS(), f.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeDisk(t, dir, f.Path, string(data))
+		base = append(base, f)
+	}
+	writePlatformBaseline(t, dir, sha256Hex([]byte(HarnessBlock())), platformNames(AllPlatforms), base)
+	writeDisk(t, dir, "AGENTS.md", "# Mine\n\n"+HarnessBlock())
+}
+
+// TestUpdateInstallsLicenseNotices covers the upgrade that first ships the
+// license notices: an install from before them gains .bonsai/LICENSE and
+// .bonsai/THIRD_PARTY_LICENSES.md and nothing else moves — no conflicts, no
+// retirements, every recorded platform still in force.
+func TestUpdateInstallsLicenseNotices(t *testing.T) {
+	dir := t.TempDir()
+	writePreLicenseBaseline(t, dir)
+	files, err := Manifest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	harness := HarnessBlock()
+
+	res, err := Update(dir, "v2", FS(), files, harness, false, nil)
+	if err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	if !reflect.DeepEqual(res.Platforms, AllPlatforms) {
+		t.Errorf("Platforms = %v, want %v", res.Platforms, AllPlatforms)
+	}
+	if len(res.Conflicts) != 0 || len(res.Removed) != 0 {
+		t.Errorf("Conflicts = %v, Removed = %v; want neither", res.Conflicts, res.Removed)
+	}
+	want := []string{".bonsai/LICENSE", ".bonsai/THIRD_PARTY_LICENSES.md"}
+	if got := filePaths(res.Files); !reflect.DeepEqual(got, want) {
+		t.Errorf("Files = %v, want %v", got, want)
+	}
+	for _, path := range want {
+		embedded, err := fs.ReadFile(FS(), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := readDisk(t, dir, path); got != string(embedded) {
+			t.Errorf("%s = %q, want the embedded copy", path, got)
+		}
+	}
+	if got, want := filePaths(loadManifest(t, dir).Files), filePaths(files); !reflect.DeepEqual(got, want) {
+		t.Errorf("manifest files = %v, want %v", got, want)
+	}
+}
+
+// TestUpdateKeepsForeignLicenseFile covers a file the user already keeps at
+// .bonsai/LICENSE, absent from the baseline: not provably bonsai's to
+// overwrite, so update reports the conflict and leaves it alone — while the
+// notice at the other new path, which nothing occupies, is installed.
+func TestUpdateKeepsForeignLicenseFile(t *testing.T) {
+	dir := t.TempDir()
+	writePreLicenseBaseline(t, dir)
+	const foreign = "Proprietary. All rights reserved.\n"
+	writeDisk(t, dir, ".bonsai/LICENSE", foreign)
+	files, err := Manifest()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := Update(dir, "v2", FS(), files, HarnessBlock(), false, nil)
+	if err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	if want := []string{".bonsai/LICENSE"}; !reflect.DeepEqual(res.Conflicts, want) {
+		t.Errorf("Conflicts = %v, want %v", res.Conflicts, want)
+	}
+	if got := readDisk(t, dir, ".bonsai/LICENSE"); got != foreign {
+		t.Errorf("foreign .bonsai/LICENSE = %q, want it untouched", got)
+	}
+	embedded, err := fs.ReadFile(FS(), ".bonsai/THIRD_PARTY_LICENSES.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := readDisk(t, dir, ".bonsai/THIRD_PARTY_LICENSES.md"); got != string(embedded) {
+		t.Errorf(".bonsai/THIRD_PARTY_LICENSES.md = %q, want the embedded copy", got)
+	}
+}

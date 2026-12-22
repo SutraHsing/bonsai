@@ -260,8 +260,8 @@ func TestRunInitPlatformFlags(t *testing.T) {
 		if want := []string{"claude", "opencode", "codex", "zcode", "mcode"}; !reflect.DeepEqual(m.Platforms, want) {
 			t.Errorf("manifest platforms = %v, want %v", m.Platforms, want)
 		}
-		if len(m.Files) != 20 {
-			t.Errorf("manifest lists %d files, want 20", len(m.Files))
+		if len(m.Files) != 22 {
+			t.Errorf("manifest lists %d files, want 22", len(m.Files))
 		}
 		if !pathExists(t, dir, "CLAUDE.md") || !pathExists(t, dir, ".zcode/agents/bonsai-coder.md") {
 			t.Error("all should install CLAUDE.md and the zcode files")

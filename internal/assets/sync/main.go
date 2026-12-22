@@ -68,6 +68,21 @@ func run() error {
 		}
 	}
 
+	for src, rel := range assets.SyncedFiles {
+		data, err := os.ReadFile(filepath.Join(root, src))
+		if err != nil {
+			return err
+		}
+		dst := filepath.Join(pkgDir, "tree", filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(dst, data, 0o644); err != nil {
+			return err
+		}
+		n++
+	}
+
 	rendered, err := assets.RenderAgentFiles(os.DirFS(root))
 	if err != nil {
 		return err

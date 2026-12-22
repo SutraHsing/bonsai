@@ -126,11 +126,11 @@ func TestInitFreshProject(t *testing.T) {
 			t.Errorf("%s missing from the manifest or differing from the embedded copy", f.Path)
 		}
 	}
-	// 20 files: 8 under .agents/skills (five phase/entry skills plus the
+	// 22 files: 8 under .agents/skills (five phase/entry skills plus the
 	// writing-for-agents trio), plus the three agents rendered for each of the
-	// four platforms.
-	if len(m.Files) != 20 {
-		t.Errorf("manifest lists %d files, want 20", len(m.Files))
+	// four platforms, plus the two license notices under .bonsai/.
+	if len(m.Files) != 22 {
+		t.Errorf("manifest lists %d files, want 22", len(m.Files))
 	}
 	if got, want := m.Platforms, []string{"claude", "opencode", "codex", "zcode", "mcode"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("manifest platforms = %v, want %v", got, want)
@@ -244,9 +244,9 @@ func TestInitPlatformSubset(t *testing.T) {
 			t.Errorf("manifest missing %s", p)
 		}
 	}
-	// 8 shared skill files + 3 opencode + 3 codex.
-	if len(m.Files) != 14 {
-		t.Errorf("manifest lists %d files, want 14", len(m.Files))
+	// 8 shared skill files + 3 opencode + 3 codex + 2 license notices.
+	if len(m.Files) != 16 {
+		t.Errorf("manifest lists %d files, want 16", len(m.Files))
 	}
 }
 
