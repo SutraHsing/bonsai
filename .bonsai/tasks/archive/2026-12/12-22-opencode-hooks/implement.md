@@ -151,3 +151,10 @@ git diff --name-only "$(git merge-base main HEAD)" -- AGENTS.md internal/assets/
   文件数 22/16）。`opencode-hooks` rebase 到 main 成 `8380241`；冲突在 `cmd/bonsai/main_test.go`、
   `internal/assets/assets.go`、`internal/assets/init_test.go`（README 两侧改动不重叠、自动合入），按合后
   的数 23/17 解决；rebase 后全套 Verification 重跑通过，再快进合入 main。
+- 落地 dogfood：`go install ./cmd/bonsai`；仓库根目录 `bonsai update --platform claude,zcode,opencode`
+  写下 `.opencode/agents/` 下三个 subagent，`.opencode/plugins/bonsai.js` 正本已在且内容相同（没重写、
+  不输出提示行），清单 `platforms` 为 `claude, opencode, zcode`、`hooks` 仍为 `claude, zcode`；`.opencode/agents/`
+  三个文件提交进仓库，与 `.claude/agents/`、`.zcode/agents/` 一样是 dogfood 副本。在仓库根目录跑一个
+  新的 OpenCode 2 会话（`opencode run --standalone --archived`，模型 `magpie/minimax-cn/DeepSeek-Flash`），
+  模型逐字回复 `[bonsai] no session task · 5 unfinished · /bonsai-start`——正本插件、新二进制、hook 的
+  未绑定分支在真实 OpenCode 2 上通了。
