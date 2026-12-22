@@ -1,0 +1,8 @@
+{
+  "status": "finished",
+  "title": "OpenCode Hooks: run the SessionStart hook through an OpenCode plugin and recognize OpenCode sessions",
+  "base": "ae9f8c30a69faaf300c96b56e920d388dd6b27ca",
+  "branch": "opencode-hooks",
+  "worktree": "../bonsai-worktrees/12-22-opencode-hooks",
+  "finishedAt": "2026-12-22T20:18:28+08:00"
+}
