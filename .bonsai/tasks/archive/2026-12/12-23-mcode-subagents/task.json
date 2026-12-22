@@ -1,0 +1,8 @@
+{
+  "status": "finished",
+  "title": "Adapt Bonsai's subagents for MiniMax Code",
+  "base": "98893727842e630b5e332038e82267c075b43e5e",
+  "branch": "mcode-subagents",
+  "worktree": "../bonsai-worktrees/12-23-mcode-subagents",
+  "finishedAt": "2026-12-23T01:05:18+08:00"
+}
