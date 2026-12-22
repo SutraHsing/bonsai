@@ -13,4 +13,5 @@
 # Dogfood runtime artifacts
 .bonsai/assets.json
 .claude/settings.json
+.minimax/hooks.json
 .zcode/config.json
