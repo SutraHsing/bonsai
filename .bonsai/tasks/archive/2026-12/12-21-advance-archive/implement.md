@@ -75,3 +75,15 @@
   `advance-archive`）。
 - `bonsai-reviewer`：无发现、无修改，Verification 全绿；AC1 的黑盒 setup 按实际行为补了
   `mkdir -p .bonsai/tasks`（`FindRoot` 要求 `.bonsai/` 已存在，`bonsai task new` 不变）。
+- 归档与落地 dogfood（2026-12-22，验收 10）：归档用 worktree 构建的新二进制
+  （`go build -o /tmp/bonsai-adv-archive ./cmd/bonsai`）在仓库根目录跑
+  `task advance advance-archive`：输出以
+  `archived: .bonsai/tasks/archive/2026-12/12-21-advance-archive` 结尾，活动目录消失，
+  归档 `task.json` 为 `finished`，`bonsai task list` 只剩其它任务。归档提交 `3acb26d`；
+  期间 `12-22-mcode-hooks` 的提交也进了 main，worktree 里 `git rebase main` 无冲突重放为
+  `c7e302b`，主 checkout `merge --ff-only`、删 worktree 与分支，合并后
+  build/vet/test/gofmt/generate 复验通过。
+- `go install ./cmd/bonsai`（main `c7e302b`）后在仓库根目录 `bonsai update`：退出 0，输出
+  `AGENTS.md: harness block unchanged`、`platforms: claude, zcode`；
+  `.claude/skills/bonsai-finish/SKILL.md` 已是新的第 2 步。无冲突、无卡住；下一个真实任务
+  的收尾用已安装二进制走 `advance` 归档。
