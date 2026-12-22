@@ -1027,7 +1027,7 @@ func TestUpdateRemovePlatformModifiedConflict(t *testing.T) {
 // writePreLicenseBaseline lays down an install from before the license
 // notices shipped, built from the embedded set: every file outside .bonsai/
 // is on disk and in the manifest, and AGENTS.md carries the harness block.
-// The manifest records all five platforms — without a platforms list update
+// The manifest records every platform — without a platforms list update
 // reads the install as Claude-only and retires the other platforms' agent
 // files, which this baseline does have on disk.
 func writePreLicenseBaseline(t *testing.T, dir string) {

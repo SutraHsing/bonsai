@@ -1,9 +1,10 @@
 // Package assets embeds the bonsai workflow assets that `bonsai init`
 // installs into a project, and installs them.
 //
-// The canonical copies live at the repository root (.agents/, .claude/,
-// and the harness block of AGENTS.md) — the only place they are edited.
-// The copies under tree/ (and harness.md) are synced from the root by
+// The canonical copies live at the repository root — the only place they
+// are edited. SyncedDirs and SyncedFiles name them, along with the harness
+// block of AGENTS.md. The copies under tree/ (and harness.md) are synced
+// from the root by
 //
 //	go generate ./internal/assets
 //
@@ -43,8 +44,7 @@ var SyncedFiles = map[string]string{
 	"THIRD_PARTY_LICENSES.md": ".bonsai/THIRD_PARTY_LICENSES.md",
 }
 
-// FS returns the embedded assets keyed by target-project-relative paths
-// (.agents/skills/..., .claude/agents/...).
+// FS returns the embedded assets keyed by target-project-relative paths.
 func FS() fs.FS {
 	sub, err := fs.Sub(tree, "tree")
 	if err != nil {
