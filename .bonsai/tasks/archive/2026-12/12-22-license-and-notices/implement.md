@@ -260,3 +260,19 @@ cd /Users/sutra/dev/ai/go/bonsai-worktrees/12-22-license-and-notices && [ "$(fin
 - 第二个任务 `release-pipeline`：让发布压缩包和 npm 包带上根目录的这两个文件。
 - 上游的 `writing-for-agents` 或它的许可证更新时没有自动检查：`THIRD_PARTY_LICENSES.md` 的
   版权行要对照上游的 LICENSE 人工复核。
+- 落地与 dogfood（2026-12-22，用户批准执行上面那条的四步）：主检出 `git merge --ff-only
+  license-and-notices`，快进 `d46ccff`、`3950294`（`main` 自 `ae9f8c3` 未前进，无需变基）。
+  `go install ./cmd/bonsai` 后在仓库根目录 `bonsai update`：退出 0，写出
+  `.bonsai/LICENSE` 与 `.bonsai/THIRD_PARTY_LICENSES.md`，`AGENTS.md: harness block
+  unchanged`、`platforms: claude, zcode`，无冲突；`.bonsai/assets.json` 追加两条 SHA256，
+  本仓库 gitignore 它，不进提交。归档用刚安装的二进制跑 `bonsai task advance
+  12-22-license-and-notices`：输出 `-> finished` 与
+  `archived: .bonsai/tasks/archive/2026-12/12-22-license-and-notices`，`finishedAt` 写入
+  归档 `task.json`，活动目录消失，`bonsai task list` 不再列出本任务。归档提交 `aebfe2c`
+  只收任务目录，安装副本提交 `0002b57` 只收两份 `.bonsai/` 声明。
+- 落地后复核：`main` 上重跑验收 1、2、3、5、6、7 全部成立；两份声明在根目录、`.bonsai/`、
+  嵌入树三处逐字节相同；`bonsai update` 重跑无文件写入。验收 8 的路径范围以原
+  `merge-base main HEAD` 为准，归档后 `main` 前移，其字面命令不再适用；两个代码提交本身
+  仍是那 11 个文件。未推送 `origin/main`（用户说先别推），分支与 worktree 保留。
+  三件遗留照旧：`init` 在从未初始化的项目里覆盖受管路径、README Install 一段未提两份声明、
+  上游许可证更新靠人工复核。
