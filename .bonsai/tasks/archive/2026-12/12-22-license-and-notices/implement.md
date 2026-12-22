@@ -276,3 +276,9 @@ cd /Users/sutra/dev/ai/go/bonsai-worktrees/12-22-license-and-notices && [ "$(fin
   仍是那 11 个文件。未推送 `origin/main`（用户说先别推），分支与 worktree 保留。
   三件遗留照旧：`init` 在从未初始化的项目里覆盖受管路径、README Install 一段未提两份声明、
   上游许可证更新靠人工复核。
+- 收尾（2026-12-22，用户随后批准）：先清理后推送。删前确认 worktree 干净、分支提交全部已在
+  `main`，然后 `git worktree remove ../bonsai-worktrees/12-22-license-and-notices` 与
+  `git branch -d license-and-notices`（was `3950294`）。上面"未推送 `origin/main`、分支与
+  worktree 保留"记的是当时的状态，这一步之后不再成立。`git fetch origin` 确认 0 behind /
+  5 ahead，`git push origin main` 快进 `ae9f8c3..a55edf6`，本地 `main` 与 `origin/main`
+  同为 `a55edf6`；本条 dogfood 补记另起一个提交推到远端。
