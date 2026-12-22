@@ -113,3 +113,21 @@ git diff --name-only main -- AGENTS.md internal/assets/harness.md .bonsai/tasks/
 - 已清理探针文件；探针新建的两个测试会话留在 MCode 历史里，不影响仓库。
 - `go test` 在 MCode 的 Bash 工具里跑，shell 自带 `MCODE_APP_SCHEME=minimax-cn`；所以测试必须按第 5 项清掉三个 MCode 标志，否则旧用例会进 MCode 分支。
 - worktree：`../bonsai-worktrees/12-22-mcode-hooks`（分支 `mcode-hooks`）；任务目录在主 checkout。
+- 收尾与落地 dogfood（2026-12-22，用户要求继续收尾并让当前项目有可验证环境）：确认 `mcode-hooks` 提交
+  （`00b357c`、`6d2bad2`）与归档 `1a31b37` 均已在 `main`，删除 worktree
+  `../bonsai-worktrees/12-22-mcode-hooks` 与分支 `mcode-hooks`（was `6d2bad2`），清掉 `/tmp`
+  验收与探针临时文件。`.gitignore` 的 “Dogfood runtime artifacts” 加入 `.minimax/hooks.json`
+  （与 `.claude/settings.json`、`.zcode/config.json` 同列），生成的 hook 配置不入库。
+  `go install ./cmd/bonsai`（main `e0500e3`，含 MCode 平台）后在仓库根目录
+  `bonsai update --platform claude,opencode,zcode,mcode`：退出 0，输出
+  `AGENTS.md: harness block unchanged`、`manifest: .bonsai/assets.json (version dev)`、
+  `platforms: claude, opencode, zcode, mcode` 与信任行 `MCode needs this project's hook turned on:
+  Settings → Hooks → Project`；写出 `.minimax/hooks.json`（sha256
+  `09b3d415d270da842cf3fb41bf213afedf3fc5d47d6577b72bd47049f25d70a8`），清单 `platforms` 为
+  `claude, opencode, zcode, mcode`、`hooks` 为 `claude, zcode, mcode`；重跑无文件写入、无冲突。
+  在仓库根目录按 MCode SessionStart 环境（`env -i PATH HOME MINIMAX_HOOKS_DIR=$PWD/.minimax
+  MINIMAX_PROJECT_DIR=$PWD CLAUDE_PROJECT_DIR=$PWD`，stdin `session_id=mvs_demo`）跑
+  `bonsai hook session-start`：退出 0，纯文本一行 `[bonsai] no session task · 5 unfinished ·
+  /bonsai-start`；带 shell 自带 `MCODE_APP_SCHEME` 的同一命令输出相同；非 MCode 环境（`ZCODE_SESSION_ID`）
+  仍是 `hookSpecificOutput` JSON 信封。当前项目因此有可验证的 `.minimax/hooks.json` 与项目根输出；
+  MCode 真实会话里触发仍须在 Settings → Hooks → Project 手工打开一次（未读写 MCode 设置状态）。
