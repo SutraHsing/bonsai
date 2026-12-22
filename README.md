@@ -51,6 +51,21 @@ OpenCode has no hook config of its own — its hooks are plugins — so for
 first request of each turn and names the session's task or points to
 `/bonsai-start`. To switch it off, add `"-bonsai.session-start"` to `plugins` in
 `.opencode/opencode.json` (or in whichever `opencode.json(c)` you already keep).
+
+For `mcode`, `bonsai init` also installs three custom agents — `bonsai-coder`,
+`bonsai-doc-reviewer`, and `bonsai-reviewer` — as
+`~/.minimax/agents/<name>/agent.md`. MCode reads custom agents only from its
+user-level data directory, so these files live outside the project: the
+default is `~/.minimax/agents/`, overridden by `MINIMAX_DATA_DIR`, then
+`MAVIS_DATA_DIR`. The manifest still records them as `.minimax/agents/...`;
+`bonsai update` reinstalls a missing agent on a fresh machine, reports a
+conflict when one was modified (`--force` overwrites), and stops tracking the
+agents when `mcode` is deselected — it leaves the files in place. Because they
+live in one user-level directory, the agents are shared by every Bonsai project
+on the machine; to remove them for good, delete
+`~/.minimax/agents/bonsai-*` by hand. Restart MCode sessions to load new or
+updated agents.
+
 Restart your agent session and run `/bonsai-start`.
 
 Commit `.bonsai/assets.json` and the two license files beside it, and when

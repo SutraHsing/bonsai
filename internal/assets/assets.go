@@ -1,5 +1,9 @@
 // Package assets embeds the bonsai workflow assets that `bonsai init`
-// installs into a project, and installs them.
+// installs into a project, and installs them. Most assets land under the
+// project root; MCode custom agents — the .minimax/agents/... entries of the
+// tree and manifest — are installed into MCode's user-level data directory
+// instead (mcode.go), and update stops tracking them without deleting them
+// when mcode is deselected.
 //
 // The canonical copies live at the repository root — the only place they
 // are edited. SyncedDirs and SyncedFiles name them, along with the harness

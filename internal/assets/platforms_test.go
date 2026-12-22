@@ -59,6 +59,7 @@ func TestPlatformOf(t *testing.T) {
 		{".opencode/agents/bonsai-coder.md", PlatformOpenCode, true},
 		{".codex/agents/bonsai-coder.toml", PlatformCodex, true},
 		{".zcode/agents/bonsai-coder.md", PlatformZCode, true},
+		{".minimax/agents/bonsai-coder/agent.md", PlatformMCode, true},
 		{".agents/skills/bonsai-code/SKILL.md", "", false},
 		{"AGENTS.md", "", false},
 		{".claude", "", false},
@@ -78,6 +79,7 @@ func TestFilterFilesByPlatform(t *testing.T) {
 		{Path: ".opencode/agents/a.md"},
 		{Path: ".codex/agents/a.toml"},
 		{Path: ".zcode/agents/a.md"},
+		{Path: ".minimax/agents/a/agent.md"},
 	}
 	paths := func(fs []File) []string {
 		var out []string
@@ -100,6 +102,10 @@ func TestFilterFilesByPlatform(t *testing.T) {
 	want = []string{".agents/skills/a/SKILL.md", ".claude/agents/a.md"}
 	if got := FilterFiles(files, []Platform{PlatformClaude}); !reflect.DeepEqual(paths(got), want) {
 		t.Errorf("FilterFiles(claude) = %v, want %v", paths(got), want)
+	}
+	want = []string{".agents/skills/a/SKILL.md", ".minimax/agents/a/agent.md"}
+	if got := FilterFiles(files, []Platform{PlatformMCode}); !reflect.DeepEqual(paths(got), want) {
+		t.Errorf("FilterFiles(mcode) = %v, want %v", paths(got), want)
 	}
 }
 

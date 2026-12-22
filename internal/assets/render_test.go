@@ -111,9 +111,11 @@ func TestRenderAgentFiles(t *testing.T) {
 		".opencode/agents/demo.md",
 		".codex/agents/demo.toml",
 		".zcode/agents/demo.md",
+		".minimax/agents/demo/agent.md",
 		".opencode/agents/other.md",
 		".codex/agents/other.toml",
 		".zcode/agents/other.md",
+		".minimax/agents/other/agent.md",
 	}
 	if len(got) != len(wantKeys) {
 		t.Fatalf("RenderAgentFiles returned %d files, want %d: %v", len(got), len(wantKeys), keys(got))
@@ -137,6 +139,10 @@ func TestRenderAgentFiles(t *testing.T) {
 	if string(got[".zcode/agents/demo.md"]) != raw {
 		t.Errorf("zcode output = %q, want the raw canonical bytes", got[".zcode/agents/demo.md"])
 	}
+	wantMCode := "---\nname: demo\ndescription: 'Demo \"agent\"'\nx-mavis:\n  displayName: 'Demo'\n---\n\nLine one.\nLine two.\n"
+	if string(got[".minimax/agents/demo/agent.md"]) != wantMCode {
+		t.Errorf("mcode output =\n%s\nwant\n%s", got[".minimax/agents/demo/agent.md"], wantMCode)
+	}
 
 	empty, err := RenderAgentFiles(fstest.MapFS{})
 	if err != nil {
@@ -144,6 +150,29 @@ func TestRenderAgentFiles(t *testing.T) {
 	}
 	if len(empty) != 0 {
 		t.Errorf("missing .claude/agents rendered %d files, want 0", len(empty))
+	}
+}
+
+func TestRenderMCodeNames(t *testing.T) {
+	if got := agentDisplayName("bonsai-doc-reviewer"); got != "Bonsai Doc Reviewer" {
+		t.Errorf("agentDisplayName(bonsai-doc-reviewer) = %q, want Bonsai Doc Reviewer", got)
+	}
+	if got := yamlQuoted("It's: ok"); got != `'It''s: ok'` {
+		t.Errorf("yamlQuoted(It's: ok) = %s, want 'It''s: ok'", got)
+	}
+
+	// A description carrying a single quote renders as a valid single-quoted
+	// YAML scalar with the quote doubled.
+	set := fstest.MapFS{
+		".claude/agents/demo.md": mapFile("---\nname: demo\ndescription: It's: ok\n---\n\nBody.\n"),
+	}
+	got, err := RenderAgentFiles(set)
+	if err != nil {
+		t.Fatalf("RenderAgentFiles: %v", err)
+	}
+	want := "---\nname: demo\ndescription: 'It''s: ok'\nx-mavis:\n  displayName: 'Demo'\n---\n\nBody.\n"
+	if string(got[".minimax/agents/demo/agent.md"]) != want {
+		t.Errorf("mcode output =\n%s\nwant\n%s", got[".minimax/agents/demo/agent.md"], want)
 	}
 }
 

@@ -33,7 +33,11 @@ func loadManifest(t *testing.T, dir string) manifest {
 
 func diskSum(t *testing.T, dir, rel string) string {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
+	path, err := assetPath(dir, rel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,6 +94,7 @@ func snapshotTree(t *testing.T, dir string) map[string]string {
 // TestInitFreshProject covers AC 2: a bare directory gets the full asset
 // set, a manifest that matches it file for file, and the entry links.
 func TestInitFreshProject(t *testing.T) {
+	dataDir := isolateMCodeData(t)
 	dir := t.TempDir()
 	res, err := Init(dir, "vtest", AllPlatforms)
 	if err != nil {
@@ -126,12 +131,12 @@ func TestInitFreshProject(t *testing.T) {
 			t.Errorf("%s missing from the manifest or differing from the embedded copy", f.Path)
 		}
 	}
-	// 23 files: 8 under .agents/skills (five phase/entry skills plus the
+	// 26 files: 8 under .agents/skills (five phase/entry skills plus the
 	// writing-for-agents trio), plus the three agents rendered for each of the
-	// four platforms, the OpenCode plugin, and the two license notices under
+	// five platforms, the OpenCode plugin, and the two license notices under
 	// .bonsai/.
-	if len(m.Files) != 23 {
-		t.Errorf("manifest lists %d files, want 23", len(m.Files))
+	if len(m.Files) != 26 {
+		t.Errorf("manifest lists %d files, want 26", len(m.Files))
 	}
 	if got, want := m.Platforms, []string{"claude", "opencode", "codex", "zcode", "mcode"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("manifest platforms = %v, want %v", got, want)
@@ -153,6 +158,9 @@ func TestInitFreshProject(t *testing.T) {
 		".zcode/agents/bonsai-coder.md",
 		".zcode/agents/bonsai-doc-reviewer.md",
 		".zcode/agents/bonsai-reviewer.md",
+		".minimax/agents/bonsai-coder/agent.md",
+		".minimax/agents/bonsai-doc-reviewer/agent.md",
+		".minimax/agents/bonsai-reviewer/agent.md",
 		".agents/skills/bonsai-code/SKILL.md",
 	} {
 		if _, ok := installed[p]; !ok {
@@ -163,6 +171,34 @@ func TestInitFreshProject(t *testing.T) {
 		if strings.HasPrefix(p, ".claude/commands/") {
 			t.Errorf("manifest lists %s; commands retired with the bonsai-start skill", p)
 		}
+	}
+
+	// MCode custom agents install into the user-level data directory, not
+	// the project, and the Result names that directory.
+	if want := filepath.Join(dataDir, "agents"); res.MCodeAgentsDir != want {
+		t.Errorf("res.MCodeAgentsDir = %q, want %q", res.MCodeAgentsDir, want)
+	}
+	for _, name := range []string{"bonsai-coder", "bonsai-doc-reviewer", "bonsai-reviewer"} {
+		path := filepath.Join(dataDir, "agents", name, "agent.md")
+		fi, err := os.Lstat(path)
+		if err != nil || !fi.Mode().IsRegular() {
+			t.Errorf("%s should be a regular file: %v", path, err)
+			continue
+		}
+		got, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := fs.ReadFile(FS(), ".minimax/agents/"+name+"/agent.md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != string(want) {
+			t.Errorf("%s differs from the embedded copy", path)
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(dir, ".minimax", "agents")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the project root should have no .minimax/agents, lstat err = %v", err)
 	}
 
 	if len(res.Links) != len(wantSkills) {
@@ -274,6 +310,7 @@ func TestInitAgentsMD(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			isolateMCodeData(t)
 			dir := t.TempDir()
 			path := filepath.Join(dir, "AGENTS.md")
 			if !tt.absent {
@@ -302,6 +339,7 @@ func TestInitAgentsMD(t *testing.T) {
 // TestInitCLAUDE covers AC 4: CLAUDE.md is linked only when missing.
 func TestInitCLAUDE(t *testing.T) {
 	t.Run("existing file untouched", func(t *testing.T) {
+		isolateMCodeData(t)
 		dir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(dir, "CLAUDE.md"), []byte("custom\n"), 0o644); err != nil {
 			t.Fatal(err)
@@ -323,6 +361,7 @@ func TestInitCLAUDE(t *testing.T) {
 	})
 
 	t.Run("existing symlink untouched", func(t *testing.T) {
+		isolateMCodeData(t)
 		dir := t.TempDir()
 		if err := os.Symlink("docs/AGENT.md", filepath.Join(dir, "CLAUDE.md")); err != nil {
 			t.Fatal(err)
@@ -344,6 +383,7 @@ func TestInitCLAUDE(t *testing.T) {
 // present, init reports an error pointing at update and writes nothing —
 // not even files it would otherwise own, and never a foreign file.
 func TestInitRefusesRerun(t *testing.T) {
+	isolateMCodeData(t)
 	dir := t.TempDir()
 	if _, err := Init(dir, "vtest", AllPlatforms); err != nil {
 		t.Fatalf("first Init: %v", err)
@@ -369,6 +409,7 @@ func TestInitRefusesRerun(t *testing.T) {
 // TestInitTaskListCoversAC7 covers AC 7: after init, the project root is
 // discoverable and `bonsai task list` runs against an empty store.
 func TestInitTaskListRuns(t *testing.T) {
+	isolateMCodeData(t)
 	dir := t.TempDir()
 	if _, err := Init(dir, "vtest", AllPlatforms); err != nil {
 		t.Fatalf("Init: %v", err)

@@ -19,15 +19,16 @@ type Link struct {
 
 // Result reports one Init or Update pass, for the caller's summary output.
 type Result struct {
-	Files      []File     // version-managed asset files written (Init: the whole manifest; Update: the ones needing a write)
-	Links      []Link     // skill symlinks under .claude/skills
-	Agents     string     // what happened to AGENTS.md: created, appended, updated, unchanged, or skipped (Update conflict)
-	CLAUDE     bool       // whether CLAUDE.md was linked to AGENTS.md (Init only)
-	Removed    []string   // asset files Update deleted (retired and unmodified)
-	Conflicts  []string   // paths Update left alone as differing from the baseline; --force overwrites
-	HooksAdded []Platform // platforms whose SessionStart hook this pass registered (Init: selected with a hook spec; Update: the entry appended)
-	HookNotes  []string   // what to tell the user about the global hook switch in a hook config, one line each
-	Platforms  []Platform // platforms installed (Init: selected; Update: effective)
+	Files          []File     // version-managed asset files written (Init: the whole manifest; Update: the ones needing a write)
+	Links          []Link     // skill symlinks under .claude/skills
+	Agents         string     // what happened to AGENTS.md: created, appended, updated, unchanged, or skipped (Update conflict)
+	CLAUDE         bool       // whether CLAUDE.md was linked to AGENTS.md (Init only)
+	Removed        []string   // asset files Update deleted (retired and unmodified)
+	Conflicts      []string   // paths Update left alone as differing from the baseline; --force overwrites
+	HooksAdded     []Platform // platforms whose SessionStart hook this pass registered (Init: selected with a hook spec; Update: the entry appended)
+	HookNotes      []string   // what to tell the user about the global hook switch in a hook config, one line each
+	Platforms      []Platform // platforms installed (Init: selected; Update: effective)
+	MCodeAgentsDir string     // <dataDir>/agents when this pass wrote MCode custom agents; empty otherwise
 }
 
 // Init installs the workflow assets into dir, the target project root.
@@ -45,6 +46,10 @@ type Result struct {
 // Init refuses to run over an existing install record: rerunning would
 // rewrite user-modified assets without asking. bonsai update is the sync
 // path for an installed project.
+//
+// MCode custom agents are written into MCode's user-level data directory as
+// <dataDir>/agents/<name>/agent.md (resolved by mcodeDataDir) instead of dir;
+// the manifest still records their logical .minimax/agents/... paths.
 func Init(dir, version string, platforms []Platform) (Result, error) {
 	var res Result
 
@@ -72,6 +77,16 @@ func Init(dir, version string, platforms []Platform) (Result, error) {
 		configs = append(configs, c)
 	}
 
+	// MCode custom agents go to the user-level data directory: resolve it
+	// before the first write so a failure leaves nothing half-installed.
+	if hasPlatform(platforms, PlatformMCode) {
+		dataDir, err := mcodeDataDir()
+		if err != nil {
+			return res, err
+		}
+		res.MCodeAgentsDir = filepath.Join(dataDir, "agents")
+	}
+
 	if err := os.MkdirAll(filepath.Join(dir, ".bonsai", "tasks"), 0o755); err != nil {
 		return res, err
 	}
@@ -87,7 +102,11 @@ func Init(dir, version string, platforms []Platform) (Result, error) {
 		if err != nil {
 			return res, err
 		}
-		if err := writeFile(filepath.Join(dir, filepath.FromSlash(f.Path)), data); err != nil {
+		path, err := assetPath(dir, f.Path)
+		if err != nil {
+			return res, err
+		}
+		if err := writeFile(path, data); err != nil {
 			return res, err
 		}
 	}

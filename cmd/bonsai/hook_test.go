@@ -700,6 +700,7 @@ func TestRunInitHookTrustLineMCode(t *testing.T) {
 	claudeLine, zcodeLine := hookTrustLine(assets.PlatformClaude), hookTrustLine(assets.PlatformZCode)
 
 	t.Run("mcode selected", func(t *testing.T) {
+		isolateMCodeData(t)
 		t.Chdir(t.TempDir())
 		out, err := captureStdout(t, func() error {
 			return runInitWith([]string{"--platform", "mcode"}, strings.NewReader(""))
@@ -719,6 +720,7 @@ func TestRunInitHookTrustLineMCode(t *testing.T) {
 	})
 
 	t.Run("all selected: claude, zcode, mcode", func(t *testing.T) {
+		isolateMCodeData(t)
 		t.Chdir(t.TempDir())
 		out, err := captureStdout(t, func() error {
 			return runInitWith([]string{"--platform", "all"}, strings.NewReader(""))
@@ -752,6 +754,7 @@ func TestRunInitHookTrustLineMCode(t *testing.T) {
 // entry back.
 func TestRunUpdateHookTrustLineMCode(t *testing.T) {
 	mcodeLine := hookTrustLine(assets.PlatformMCode)
+	isolateMCodeData(t)
 	t.Chdir(t.TempDir())
 	if _, err := captureStdout(t, func() error {
 		return runInitWith([]string{"--platform", "mcode"}, strings.NewReader(""))
@@ -795,6 +798,7 @@ func TestRunUpdateHookTrustLineMCode(t *testing.T) {
 // --platform claude takes the mcode entry back out, stops recording mcode in
 // the manifest, and writes .claude/settings.json.
 func TestRunUpdateMCodeToClaude(t *testing.T) {
+	isolateMCodeData(t)
 	dir := t.TempDir()
 	t.Chdir(dir)
 	if _, err := captureStdout(t, func() error {
@@ -1247,6 +1251,7 @@ func TestHookSessionStartOpenCode(t *testing.T) {
 func TestRunInitOpenCodeHookLine(t *testing.T) {
 	init := func(t *testing.T, platforms string) string {
 		t.Helper()
+		isolateMCodeData(t)
 		t.Chdir(t.TempDir())
 		out, err := captureStdout(t, func() error {
 			return runInitWith([]string{"--platform", platforms}, strings.NewReader(""))
@@ -1297,6 +1302,7 @@ func TestRunInitOpenCodeHookLine(t *testing.T) {
 func TestRunUpdateOpenCodeHookLine(t *testing.T) {
 	init := func(t *testing.T, platforms string) {
 		t.Helper()
+		isolateMCodeData(t)
 		t.Chdir(t.TempDir())
 		if _, err := captureStdout(t, func() error {
 			return runInitWith([]string{"--platform", platforms}, strings.NewReader(""))

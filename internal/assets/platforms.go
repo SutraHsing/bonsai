@@ -112,6 +112,8 @@ func PlatformOf(path string) (Platform, bool) {
 		return PlatformCodex, true
 	case strings.HasPrefix(path, ".zcode/"):
 		return PlatformZCode, true
+	case strings.HasPrefix(path, ".minimax/"):
+		return PlatformMCode, true
 	}
 	return "", false
 }

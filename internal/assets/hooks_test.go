@@ -1817,6 +1817,7 @@ func TestHookMCodeConfigInvalid(t *testing.T) {
 // needs.
 func installedMCode(t *testing.T) (dir string, files []File) {
 	t.Helper()
+	isolateMCodeData(t)
 	dir = t.TempDir()
 	if _, err := Init(dir, "v1", []Platform{PlatformMCode}); err != nil {
 		t.Fatalf("Init: %v", err)
@@ -1833,6 +1834,7 @@ func installedMCode(t *testing.T) (dir string, files []File) {
 // both platforms and hooks, and the other platforms' configs are not touched.
 func TestInitRegistersHookMCode(t *testing.T) {
 	t.Run("fresh project", func(t *testing.T) {
+		isolateMCodeData(t)
 		dir := t.TempDir()
 		res, err := Init(dir, "vtest", []Platform{PlatformMCode})
 		if err != nil {
@@ -1856,6 +1858,7 @@ func TestInitRegistersHookMCode(t *testing.T) {
 	})
 
 	t.Run("all platforms: three configs, hooks in canonical order", func(t *testing.T) {
+		isolateMCodeData(t)
 		dir := t.TempDir()
 		res, err := Init(dir, "vtest", AllPlatforms)
 		if err != nil {
@@ -1884,6 +1887,7 @@ func TestInitRegistersHookMCode(t *testing.T) {
 // .minimax/hooks.json stops init before any asset, link, or manifest is
 // written — even when other platforms would also register.
 func TestInitInvalidMCodeConfigWritesNothing(t *testing.T) {
+	isolateMCodeData(t)
 	dir := t.TempDir()
 	writeDisk(t, dir, MCodeConfig, "not json")
 	before := snapshotTree(t, dir)
@@ -2018,6 +2022,7 @@ func TestUpdateHookMCodeInvalidWritesNothing(t *testing.T) {
 		{"mcode recorded but dropped", []Platform{PlatformClaude}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			isolateMCodeData(t)
 			dir := t.TempDir()
 			if _, err := Init(dir, "v1", []Platform{PlatformClaude, PlatformMCode}); err != nil {
 				t.Fatalf("Init: %v", err)

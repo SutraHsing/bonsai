@@ -11,7 +11,10 @@ import (
 
 // yamlIndicators are the characters YAML reserves at the start of a plain
 // scalar. A value beginning with one is no longer a plain scalar to a
-// strict YAML parser.
+// strict YAML parser. MCode canonical agents are the one exception to this
+// guard's plain-scalar subset: their single-quoted scalars and nested
+// x-mavis mapping are pinned byte for byte by TestRenderAgentFiles and
+// TestRenderedAgentsMatchRoot, so frontmatterProblems skips that prefix.
 const yamlIndicators = "-?:,[]{}#&*!|>'\"%@`"
 
 // frontmatterProblems walks fsys and checks every SKILL.md and every *.md
@@ -21,7 +24,11 @@ const yamlIndicators = "-?:,[]{}#&*!|>'\"%@`"
 // ": " (mapping indicator), no " #" (comment), and no leading YAML indicator
 // character. The rules keep the shipped skills and agents inside the YAML
 // subset every coding agent parses — MCode once dropped all five phase
-// skills over a ": " in a description. A clean set returns nil.
+// skills over a ": " in a description. MCode canonical agents
+// (.minimax/agents/...) are skipped: they carry nested x-mavis: mappings and
+// single-quoted scalars for MCode's strict YAML parser, and their exact
+// format is pinned by TestRenderAgentFiles and TestRenderedAgentsMatchRoot
+// rather than this universal subset. A clean set returns nil.
 func frontmatterProblems(fsys fs.FS) []string {
 	var problems []string
 	err := fs.WalkDir(fsys, ".", func(path string, d fs.DirEntry, err error) error {
@@ -30,6 +37,9 @@ func frontmatterProblems(fsys fs.FS) []string {
 		}
 		if d.IsDir() {
 			return nil
+		}
+		if isMCodeAgent(path) {
+			return nil // pinned by the MCode render tests, not this plain-scalar guard
 		}
 		isSkill := d.Name() == "SKILL.md"
 		isAgent := strings.HasSuffix(path, ".md") && strings.Contains(path, "/agents/")
@@ -112,8 +122,9 @@ func TestShippedFrontmatterUniversalYAML(t *testing.T) {
 	})
 
 	const (
-		fmSkill = ".agents/skills/demo/SKILL.md"
-		fmAgent = ".claude/agents/demo.md"
+		fmSkill      = ".agents/skills/demo/SKILL.md"
+		fmAgent      = ".claude/agents/demo.md"
+		fmMCodeAgent = ".minimax/agents/demo/agent.md"
 	)
 	tests := []struct {
 		name string
@@ -180,6 +191,12 @@ func TestShippedFrontmatterUniversalYAML(t *testing.T) {
 			path: fmAgent,
 			doc:  "---\nname: demo\ndescription: Does the demo: then more.\n---\n",
 			want: []string{fmAgent + ": frontmatter line 3: value contains ': '"},
+		},
+		{
+			name: "MCode canonical agent is skipped",
+			path: fmMCodeAgent,
+			doc:  "---\nname: demo\ndescription: 'Demo: x'\nx-mavis:\n  displayName: 'Demo'\n---\n\nBody.\n",
+			want: nil,
 		},
 		{
 			name: "other markdown is skipped",

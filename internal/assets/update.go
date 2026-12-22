@@ -27,6 +27,12 @@ import (
 // on conflict stays in the manifest at its baseline hash, so later runs keep
 // reporting it — and --force removes it — until resolved.
 //
+// MCode custom agents (.minimax/agents/... logical paths) are the exception:
+// they install into MCode's user-level data directory (mcode.go) rather than
+// under dir. A missing agent there is reinstalled, not reported as a deletion;
+// a deselected one stops being tracked but is left on disk, since the same
+// files are shared by every Bonsai project on the machine.
+//
 // The SessionStart hook is registered in each selected platform's config
 // (.claude/settings.json, .zcode/config.json, .minimax/hooks.json): shared
 // configs edited in place, not whole-file assets, so they are neither hashed
@@ -59,6 +65,20 @@ func Update(dir, version string, src fs.FS, files []File, harness string, force 
 	res.Platforms = effective
 	live := FilterFiles(files, effective)
 
+	// MCode custom agents live in the user-level data directory, so resolve
+	// it before the first write — a failure there leaves nothing half done.
+	var mcodeData string
+	for _, f := range live {
+		if isMCodeAgent(f.Path) {
+			dataDir, err := mcodeDataDir()
+			if err != nil {
+				return res, err
+			}
+			mcodeData = dataDir
+			break
+		}
+	}
+
 	// Every platform whose hook is selected or was recorded gets its config
 	// read and checked up front, before anything is written.
 	type hookPlan struct {
@@ -88,14 +108,22 @@ func Update(dir, version string, src fs.FS, files []File, harness string, force 
 	liveSet := map[string]bool{}
 	for _, f := range live {
 		liveSet[f.Path] = true
-		disk, err := fileSHA(filepath.Join(dir, filepath.FromSlash(f.Path)))
+		path, err := assetPath(dir, f.Path)
+		if err != nil {
+			return res, err
+		}
+		disk, err := fileSHA(path)
 		if err != nil {
 			return res, err
 		}
 		if disk == f.SHA256 {
 			continue // already current
 		}
-		if !force && disk != baseSHA[f.Path] {
+		// MCode custom agents are user-level and shared across projects: a
+		// missing file means this machine has not installed them yet, so it
+		// is written rather than reported as a local deletion.
+		missingMCode := disk == "" && isMCodeAgent(f.Path)
+		if !force && disk != baseSHA[f.Path] && !missingMCode {
 			// Not provably ours to overwrite: locally modified, deleted, or
 			// an unknown file sitting at a managed path.
 			res.Conflicts = append(res.Conflicts, f.Path)
@@ -105,18 +133,29 @@ func Update(dir, version string, src fs.FS, files []File, harness string, force 
 		if err != nil {
 			return res, err
 		}
-		if err := writeFile(filepath.Join(dir, filepath.FromSlash(f.Path)), data); err != nil {
+		if err := writeFile(path, data); err != nil {
 			return res, err
 		}
 		res.Files = append(res.Files, f)
+		if isMCodeAgent(f.Path) {
+			res.MCodeAgentsDir = filepath.Join(mcodeData, "agents")
+		}
 	}
 
 	var carried []File
 	for _, f := range base.Files {
 		if liveSet[f.Path] {
-			continue // retired by this set
+			continue // still live
 		}
-		path := filepath.Join(dir, filepath.FromSlash(f.Path))
+		if isMCodeAgent(f.Path) {
+			// User-level and shared by every Bonsai project: deselecting
+			// mcode stops tracking the file and leaves it on disk.
+			continue
+		}
+		path, err := assetPath(dir, f.Path)
+		if err != nil {
+			return res, err
+		}
 		disk, err := fileSHA(path)
 		if err != nil {
 			return res, err

@@ -266,6 +266,9 @@ func runInitWith(args []string, stdin io.Reader) error {
 	}
 	fmt.Printf("manifest: %s (version %s)\n", filepath.Join(".bonsai", "assets.json"), version)
 	fmt.Printf("platforms: %s\n", joinPlatforms(res.Platforms))
+	if res.MCodeAgentsDir != "" {
+		fmt.Printf("MCode custom agents: %s (user-level, outside the project)\n", res.MCodeAgentsDir)
+	}
 	for _, note := range res.HookNotes {
 		fmt.Println(note)
 	}
@@ -323,6 +326,9 @@ func runUpdate(args []string) error {
 	fmt.Printf("AGENTS.md: harness block %s\n", res.Agents)
 	fmt.Printf("manifest: %s (version %s)\n", filepath.Join(".bonsai", "assets.json"), version)
 	fmt.Printf("platforms: %s\n", joinPlatforms(res.Platforms))
+	if res.MCodeAgentsDir != "" {
+		fmt.Printf("MCode custom agents: %s (user-level, outside the project)\n", res.MCodeAgentsDir)
+	}
 	for _, note := range res.HookNotes {
 		fmt.Println(note)
 	}

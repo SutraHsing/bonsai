@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"strings"
+	"unicode"
 )
 
 // agentDef is a canonical .claude/agents/*.md file decomposed.
@@ -99,10 +100,33 @@ func tomlString(s string) string {
 	return b.String()
 }
 
+// yamlQuoted renders s as a YAML single-quoted scalar: single quotes are
+// doubled and everything else is literal, so colons, double quotes,
+// backslashes, and Unicode stay safe on one line.
+func yamlQuoted(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
+}
+
+// agentDisplayName derives the MCode display name from an agent name: each
+// hyphen-separated part gets its first rune upper-cased and the parts are
+// joined by spaces (bonsai-doc-reviewer -> Bonsai Doc Reviewer).
+func agentDisplayName(name string) string {
+	parts := strings.Split(name, "-")
+	for i, part := range parts {
+		if part == "" {
+			continue
+		}
+		runes := []rune(part)
+		runes[0] = unicode.ToUpper(runes[0])
+		parts[i] = string(runes)
+	}
+	return strings.Join(parts, " ")
+}
+
 // RenderAgentFiles renders every canonical agent under fsys's .claude/agents
-// into the OpenCode, Codex, and ZCode layouts, keyed by tree-relative path.
-// Only direct regular *.md files are read; a missing directory renders to an
-// empty set.
+// into the OpenCode, Codex, ZCode, and MCode layouts, keyed by tree-relative
+// path. Only direct regular *.md files are read; a missing directory renders
+// to an empty set.
 func RenderAgentFiles(fsys fs.FS) (map[string][]byte, error) {
 	out := map[string][]byte{}
 	entries, err := fs.ReadDir(fsys, ".claude/agents")
@@ -132,6 +156,12 @@ func RenderAgentFiles(fsys fs.FS) (map[string][]byte, error) {
 			"name = %s\ndescription = %s\ndeveloper_instructions = %s\n",
 			tomlString(def.name), tomlString(def.description), tomlString(def.body)))
 		out[".zcode/agents/"+def.name+".md"] = data
+		// MCode reads custom agents from its user-level data directory as
+		// <name>/agent.md with a strict-YAML frontmatter; the manifest keeps
+		// the logical path and init/update map it (see mcode.go).
+		out[".minimax/agents/"+def.name+"/agent.md"] = []byte(fmt.Sprintf(
+			"---\nname: %s\ndescription: %s\nx-mavis:\n  displayName: %s\n---\n\n%s",
+			def.name, yamlQuoted(def.description), yamlQuoted(agentDisplayName(def.name)), def.body))
 	}
 	return out, nil
 }

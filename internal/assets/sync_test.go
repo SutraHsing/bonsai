@@ -64,12 +64,13 @@ func canonicalPath(path string) string {
 }
 
 // isRenderedPath reports whether path is a generated platform copy rather than
-// a canonical root copy. Only the three rendered prefixes match: .claude/
+// a canonical root copy. Only the four rendered prefixes match: .claude/
 // copies stay canonical and must still be compared byte for byte.
 func isRenderedPath(path string) bool {
 	return strings.HasPrefix(path, ".opencode/agents/") ||
 		strings.HasPrefix(path, ".codex/agents/") ||
-		strings.HasPrefix(path, ".zcode/agents/")
+		strings.HasPrefix(path, ".zcode/agents/") ||
+		strings.HasPrefix(path, ".minimax/agents/")
 }
 
 // TestRenderedAgentsMatchRoot pins the embedded platform renderings to what

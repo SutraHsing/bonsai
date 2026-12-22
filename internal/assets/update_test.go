@@ -41,11 +41,17 @@ func newTestSet(t *testing.T) (fstest.MapFS, []File, map[string]string) {
 // writeDisk writes content at the slash path under dir.
 func writeDisk(t *testing.T, dir, path, content string) {
 	t.Helper()
-	dst := filepath.Join(dir, filepath.FromSlash(path))
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+	writeDiskAt(t, filepath.Join(dir, filepath.FromSlash(path)), content)
+}
+
+// writeDiskAt writes content to an absolute file path, creating parent
+// directories as needed.
+func writeDiskAt(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(dst, []byte(content), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -596,6 +602,7 @@ func TestUpdateCleanSync(t *testing.T) {
 // embedded baseline minus the renamed files and the later doc reviewer, plus
 // the two old agent entries.
 func TestUpdateAgentRename(t *testing.T) {
+	isolateMCodeData(t)
 	dir := t.TempDir()
 	files, err := Manifest()
 	if err != nil {
@@ -1029,7 +1036,9 @@ func TestUpdateRemovePlatformModifiedConflict(t *testing.T) {
 // is on disk and in the manifest, and AGENTS.md carries the harness block.
 // The manifest records every platform — without a platforms list update
 // reads the install as Claude-only and retires the other platforms' agent
-// files, which this baseline does have on disk.
+// files, which this baseline does have on disk. MCode agents go to the
+// resolved user-level data directory (assetPath), so callers isolate
+// MINIMAX_DATA_DIR with isolateMCodeData first.
 func writePreLicenseBaseline(t *testing.T, dir string) {
 	t.Helper()
 	files, err := Manifest()
@@ -1045,7 +1054,11 @@ func writePreLicenseBaseline(t *testing.T, dir string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		writeDisk(t, dir, f.Path, string(data))
+		dst, err := assetPath(dir, f.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeDiskAt(t, dst, string(data))
 		base = append(base, f)
 	}
 	writePlatformBaseline(t, dir, sha256Hex([]byte(HarnessBlock())), platformNames(AllPlatforms), base)
@@ -1057,6 +1070,7 @@ func writePreLicenseBaseline(t *testing.T, dir string) {
 // .bonsai/THIRD_PARTY_LICENSES.md and nothing else moves — no conflicts, no
 // retirements, every recorded platform still in force.
 func TestUpdateInstallsLicenseNotices(t *testing.T) {
+	isolateMCodeData(t)
 	dir := t.TempDir()
 	writePreLicenseBaseline(t, dir)
 	files, err := Manifest()
@@ -1098,6 +1112,7 @@ func TestUpdateInstallsLicenseNotices(t *testing.T) {
 // overwrite, so update reports the conflict and leaves it alone — while the
 // notice at the other new path, which nothing occupies, is installed.
 func TestUpdateKeepsForeignLicenseFile(t *testing.T) {
+	isolateMCodeData(t)
 	dir := t.TempDir()
 	writePreLicenseBaseline(t, dir)
 	const foreign = "Proprietary. All rights reserved.\n"

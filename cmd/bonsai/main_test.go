@@ -33,6 +33,7 @@ func captureStdout(t *testing.T, f func() error) (string, error) {
 // TestRunInitOutput covers AC 8: the summary names the manifest and the
 // output ends with the session-restart /bonsai-start hint.
 func TestRunInitOutput(t *testing.T) {
+	dataDir := isolateMCodeData(t)
 	t.Chdir(t.TempDir())
 
 	out, err := captureStdout(t, func() error {
@@ -55,6 +56,9 @@ func TestRunInitOutput(t *testing.T) {
 	}
 	if !strings.Contains(out, "MCode needs this project's hook turned on: Settings → Hooks → Project") {
 		t.Errorf("all-platform init should carry the MCode trust line:\n%s", out)
+	}
+	if want := "MCode custom agents: " + filepath.Join(dataDir, "agents") + " (user-level, outside the project)"; !strings.Contains(out, want) {
+		t.Errorf("all-platform init should name the user-level MCode agents directory %q:\n%s", want, out)
 	}
 	dir, err := os.Getwd()
 	if err != nil {
@@ -84,6 +88,7 @@ func TestRunInitRejectsArgs(t *testing.T) {
 // TestRunInitGuard covers the guard message: a second init is refused with
 // a pointer at update.
 func TestRunInitGuard(t *testing.T) {
+	isolateMCodeData(t)
 	t.Chdir(t.TempDir())
 	if err := run([]string{"init", "--platform", "all"}); err != nil {
 		t.Fatalf("first init: %v", err)
@@ -108,6 +113,7 @@ func TestRunUpdateWithoutBaseline(t *testing.T) {
 // reports and exits 1 without the bonsai: error prefix, and --force
 // afterwards exits 0 clean.
 func TestRunUpdateConflictExit(t *testing.T) {
+	isolateMCodeData(t)
 	t.Chdir(t.TempDir())
 	if err := run([]string{"init", "--platform", "all"}); err != nil {
 		t.Fatalf("init: %v", err)
@@ -246,6 +252,7 @@ func TestRunInitPlatformFlags(t *testing.T) {
 	}
 
 	t.Run("all", func(t *testing.T) {
+		isolateMCodeData(t)
 		dir := t.TempDir()
 		t.Chdir(dir)
 		out, err := captureStdout(t, func() error {
@@ -261,11 +268,14 @@ func TestRunInitPlatformFlags(t *testing.T) {
 		if want := []string{"claude", "opencode", "codex", "zcode", "mcode"}; !reflect.DeepEqual(m.Platforms, want) {
 			t.Errorf("manifest platforms = %v, want %v", m.Platforms, want)
 		}
-		if len(m.Files) != 23 {
-			t.Errorf("manifest lists %d files, want 23", len(m.Files))
+		if len(m.Files) != 26 {
+			t.Errorf("manifest lists %d files, want 26", len(m.Files))
 		}
 		if !pathExists(t, dir, "CLAUDE.md") || !pathExists(t, dir, ".zcode/agents/bonsai-coder.md") {
 			t.Error("all should install CLAUDE.md and the zcode files")
+		}
+		if pathExists(t, dir, ".minimax/agents") {
+			t.Error("all should install MCode custom agents in the user-level data directory, not under the project root")
 		}
 		for _, rel := range []string{".claude/settings.json", ".zcode/config.json", ".minimax/hooks.json"} {
 			if !pathExists(t, dir, rel) {
@@ -297,6 +307,55 @@ func TestRunInitPlatformFlagInvalid(t *testing.T) {
 	}
 }
 
+// TestRunInitMCodeAgentsLine covers the user-level MCode agents line and the
+// isolation behind it: selecting mcode installs the agents under
+// MINIMAX_DATA_DIR and prints the directory; a claude-only selection prints no
+// such line and creates no agents directory there.
+func TestRunInitMCodeAgentsLine(t *testing.T) {
+	t.Run("mcode selected", func(t *testing.T) {
+		dataDir := isolateMCodeData(t)
+		dir := t.TempDir()
+		t.Chdir(dir)
+		out, err := captureStdout(t, func() error {
+			return runInitWith([]string{"--platform", "mcode"}, strings.NewReader(""))
+		})
+		if err != nil {
+			t.Fatalf("runInit: %v", err)
+		}
+		want := "MCode custom agents: " + filepath.Join(dataDir, "agents") + " (user-level, outside the project)"
+		if !strings.Contains(out, want) {
+			t.Errorf("output missing %q:\n%s", want, out)
+		}
+		for _, name := range []string{"bonsai-coder", "bonsai-doc-reviewer", "bonsai-reviewer"} {
+			p := filepath.Join(dataDir, "agents", name, "agent.md")
+			if fi, err := os.Lstat(p); err != nil || !fi.Mode().IsRegular() {
+				t.Errorf("%s should be a regular file: %v", p, err)
+			}
+		}
+		if pathExists(t, dir, ".minimax/agents") {
+			t.Error("MCode custom agents should not be installed under the project root")
+		}
+	})
+
+	t.Run("claude only", func(t *testing.T) {
+		dataDir := isolateMCodeData(t)
+		dir := t.TempDir()
+		t.Chdir(dir)
+		out, err := captureStdout(t, func() error {
+			return runInitWith([]string{"--platform", "claude"}, strings.NewReader(""))
+		})
+		if err != nil {
+			t.Fatalf("runInit: %v", err)
+		}
+		if strings.Contains(out, "MCode custom agents:") {
+			t.Errorf("claude-only init should not name MCode custom agents:\n%s", out)
+		}
+		if _, err := os.Stat(filepath.Join(dataDir, "agents")); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("claude-only init created %s, stat err = %v", filepath.Join(dataDir, "agents"), err)
+		}
+	})
+}
+
 // TestRunInitInteractive covers the prompt path: blank line selects all, a
 // menu number or platform ID selects that platform, and input without a
 // trailing newline still counts.
@@ -315,6 +374,7 @@ func TestRunInitInteractive(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			isolateMCodeData(t)
 			dir := t.TempDir()
 			t.Chdir(dir)
 			out, err := captureStdout(t, func() error {
