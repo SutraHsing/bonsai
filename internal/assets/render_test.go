@@ -144,6 +144,26 @@ func TestRenderAgentFiles(t *testing.T) {
 		t.Errorf("mcode output =\n%s\nwant\n%s", got[".minimax/agents/demo/agent.md"], wantMCode)
 	}
 
+	// A CRLF checkout renders the generated formats with LF so the output is
+	// byte-identical on every system; the zcode copy stays the raw bytes.
+	crlf := strings.ReplaceAll(raw, "\n", "\r\n")
+	crlfGot, err := RenderAgentFiles(fstest.MapFS{".claude/agents/demo.md": mapFile(crlf)})
+	if err != nil {
+		t.Fatalf("RenderAgentFiles(crlf): %v", err)
+	}
+	if string(crlfGot[".opencode/agents/demo.md"]) != wantOpenCode {
+		t.Errorf("crlf opencode output = %q, want LF output %q", crlfGot[".opencode/agents/demo.md"], wantOpenCode)
+	}
+	if string(crlfGot[".codex/agents/demo.toml"]) != wantCodex {
+		t.Errorf("crlf codex output = %q, want LF output %q", crlfGot[".codex/agents/demo.toml"], wantCodex)
+	}
+	if string(crlfGot[".minimax/agents/demo/agent.md"]) != wantMCode {
+		t.Errorf("crlf mcode output = %q, want LF output %q", crlfGot[".minimax/agents/demo/agent.md"], wantMCode)
+	}
+	if string(crlfGot[".zcode/agents/demo.md"]) != crlf {
+		t.Errorf("crlf zcode output = %q, want the raw canonical bytes", crlfGot[".zcode/agents/demo.md"])
+	}
+
 	empty, err := RenderAgentFiles(fstest.MapFS{})
 	if err != nil {
 		t.Fatalf("RenderAgentFiles(missing dir): %v", err)

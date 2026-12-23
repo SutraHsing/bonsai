@@ -212,9 +212,21 @@ func (s *Store) New(taskSlug, title string) (string, error) {
 	return name, nil
 }
 
+// validSlug reports whether s can name a task directory: one path element,
+// and a legal file name on every supported system — task directories are
+// shared through git, where a trailing dot or space is dropped on Windows and
+// the reserved characters cannot be checked out at all.
 func validSlug(s string) bool {
 	if s == "" || s == "." || s == ".." {
 		return false
 	}
-	return !strings.ContainsAny(s, `/\`)
+	if strings.ContainsAny(s, `/\`) || strings.HasSuffix(s, ".") || strings.HasSuffix(s, " ") {
+		return false
+	}
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f || strings.ContainsRune(`<>:"|?*`, r) {
+			return false
+		}
+	}
+	return true
 }

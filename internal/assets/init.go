@@ -6,12 +6,13 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 )
 
-// Link is one symlink init (re)creates: Path relative to the project root,
-// Target as stored on disk (relative to Path's directory).
+// Link is one symlink init (re)creates: Path relative to the project root
+// and Target relative to Path's directory, both slash-separated.
 type Link struct {
 	Path   string
 	Target string
@@ -172,9 +173,9 @@ func linkSkills(dir string) ([]Link, error) {
 		if !s.IsDir() {
 			continue
 		}
-		rel := filepath.Join(".claude", "skills", s.Name())
-		target := filepath.Join("..", "..", ".agents", "skills", s.Name())
-		if err := ensureSymlink(filepath.Join(dir, rel), target); err != nil {
+		rel := path.Join(".claude", "skills", s.Name())
+		target := path.Join("..", "..", ".agents", "skills", s.Name())
+		if err := ensureSymlink(filepath.Join(dir, filepath.FromSlash(rel)), target); err != nil {
 			return nil, err
 		}
 		links = append(links, Link{Path: rel, Target: target})

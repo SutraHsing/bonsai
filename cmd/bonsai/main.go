@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
+	"path"
 	"strconv"
 	"strings"
 	"unicode"
@@ -265,7 +265,7 @@ func runInitWith(args []string, stdin io.Reader) error {
 	if res.CLAUDE {
 		fmt.Println("CLAUDE.md -> AGENTS.md")
 	}
-	fmt.Printf("manifest: %s (version %s)\n", filepath.Join(".bonsai", "assets.json"), v)
+	fmt.Printf("manifest: %s (version %s)\n", path.Join(".bonsai", "assets.json"), v)
 	fmt.Printf("platforms: %s\n", joinPlatforms(res.Platforms))
 	if res.MCodeAgentsDir != "" {
 		fmt.Printf("MCode custom agents: %s (user-level, outside the project)\n", res.MCodeAgentsDir)
@@ -326,7 +326,7 @@ func runUpdate(args []string) error {
 		fmt.Printf("- %s\n", p)
 	}
 	fmt.Printf("AGENTS.md: harness block %s\n", res.Agents)
-	fmt.Printf("manifest: %s (version %s)\n", filepath.Join(".bonsai", "assets.json"), v)
+	fmt.Printf("manifest: %s (version %s)\n", path.Join(".bonsai", "assets.json"), v)
 	fmt.Printf("platforms: %s\n", joinPlatforms(res.Platforms))
 	if res.MCodeAgentsDir != "" {
 		fmt.Printf("MCode custom agents: %s (user-level, outside the project)\n", res.MCodeAgentsDir)
@@ -408,7 +408,7 @@ func runNew(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Println(filepath.Join(".bonsai", "tasks", name))
+	fmt.Println(path.Join(".bonsai", "tasks", name))
 	return nil
 }
 
@@ -541,7 +541,7 @@ func archivePath(name, finishedAt string) string {
 	if len(month) > 7 {
 		month = month[:7]
 	}
-	return filepath.Join(".bonsai", "tasks", "archive", month, name)
+	return path.Join(".bonsai", "tasks", "archive", month, name)
 }
 
 // baseLine is the line under an advance's status for a task with a base: the

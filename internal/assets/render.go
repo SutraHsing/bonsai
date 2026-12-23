@@ -20,7 +20,9 @@ type agentDef struct {
 // only keys read), and everything after the closing line is the body with
 // blank lines trimmed and a single trailing newline kept.
 func parseAgentFile(data []byte) (agentDef, error) {
-	lines := strings.Split(string(data), "\n")
+	// A CRLF checkout renders to LF formats: generated agents must be
+	// byte-identical on every system.
+	lines := strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
 	if strings.TrimSuffix(lines[0], "\r") != "---" {
 		return agentDef{}, errors.New("missing frontmatter: file does not start with ---")
 	}

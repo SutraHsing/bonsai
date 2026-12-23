@@ -119,6 +119,7 @@ func TestRunUpdateConflictExit(t *testing.T) {
 		t.Fatalf("init: %v", err)
 	}
 	edited := filepath.Join(".agents", "skills", "bonsai-start", "SKILL.md")
+	editedLogical := ".agents/skills/bonsai-start/SKILL.md" // conflict reports name manifest paths in slash form
 	if err := os.WriteFile(edited, []byte("local edit\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +129,7 @@ func TestRunUpdateConflictExit(t *testing.T) {
 	if !errors.As(err, &ec) || ec.code != 1 {
 		t.Fatalf("update with a conflict = %v, want exit code 1", err)
 	}
-	if !strings.Contains(out, "conflict") || !strings.Contains(out, "--force") || !strings.Contains(out, edited) {
+	if !strings.Contains(out, "conflict") || !strings.Contains(out, "--force") || !strings.Contains(out, editedLogical) {
 		t.Errorf("conflict report should name the file, --force, and the count:\n%s", out)
 	}
 	if data, err := os.ReadFile(edited); err != nil || string(data) != "local edit\n" {
