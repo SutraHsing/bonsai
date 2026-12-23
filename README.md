@@ -1,29 +1,32 @@
 # Bonsai 🌳
 
-Delicate agent-native flow toolkit for coding agents.
+A meticulous, agent-native workflow toolkit for coding agents.
 
-> A bonsai is shaped by pruning carefully, not by leaving it wildy.
+> A bonsai is shaped by careful, deliberate pruning — not by leaving it
+> overgrown and untended.
 
-Note essentials down from your context and run the agent by it as your expectations.
+Where vibe coding spells everything out in a long, unmanaged conversation and
+hopes the agent finishes from what remains in memory, Bonsai writes the
+essentials down first and runs the agent against that record.
 
 ## Workflow
 
 A task moves through four phases; the `status` in its `task.json` names the
 active one. Each phase is a skill that drives the session and delegates the
-heavy reading and writing to subagents.
+heavy lifting to subagents.
 
 ```text
-    /bonsai-start ──── establishes the session task
+    /bonsai-start ──── establishes the session task, routes on its status
           │
           ▼  status: planning
-    /bonsai-plan ───── interviews you, brainstorms, writes down the task artifacts and refs
+    /bonsai-plan ───── interviews you, brainstorms, writes the task docs and refs
           │
           ├── optional ──▶ bonsai-doc-reviewer
           │
           ▼  status: coding
     /bonsai-code ───── assembles context, delegates
           │
-          ├───────────────▶ bonsai-coder
+          ├──────────────▶ bonsai-coder
           │
           ▼  status: reviewing
     /bonsai-review ─── runs the review pass, adjudicates findings with you
@@ -36,9 +39,15 @@ heavy reading and writing to subagents.
           ▼  status: finished
 ```
 
+Subagents: 
+`bonsai-doc-reviewer` reviews the task docs; 
+`bonsai-coder` works the `implement.md` checklist; 
+`bonsai-reviewer` audits and fixes the diff (or a self-check replaces it).
+
 ### Task artifacts
 
-Task artifacts live in `.bonsai/tasks/<MM-DD-slug>/` while the task runs.
+Task artifacts live in `.bonsai/tasks/<MM-DD-slug>/` while the task runs; once
+`finished`, the directory moves to `.bonsai/tasks/archive/{YYYY-MM}/`.
 
 - `task.json` — written by `bonsai task`: status, title, base commit, branch,
   worktree.
