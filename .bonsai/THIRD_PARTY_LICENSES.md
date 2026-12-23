@@ -7,7 +7,7 @@ Bonsai ships the files below under their own licenses.
 The skill installed at `.agents/skills/writing-for-agents/`: `SKILL.md`,
 `SKILL-MECHANICS.md`, and `agents/openai.yaml`.
 
-From https://github.com/mattpocock/skills, unmodified.
+From https://github.com/mattpocock/skills, modified only by adding `bonsai-distribute: true` to the `SKILL.md` frontmatter.
 
 MIT License
 
