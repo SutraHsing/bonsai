@@ -1,0 +1,8 @@
+{
+  "status": "finished",
+  "title": "Capture the README and manual rules in an agent skill and trim the README Install section",
+  "base": "070c6012d9bb9d666675debf11bba0ad1fbdb872",
+  "branch": "readme-manual-skill",
+  "worktree": "../bonsai-worktrees/12-23-readme-manual-skill",
+  "finishedAt": "2026-12-23T19:03:14+08:00"
+}
