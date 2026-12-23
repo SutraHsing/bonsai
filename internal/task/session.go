@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 )
 
 // The platforms a binding record's file name is prefixed with; an
@@ -84,15 +85,11 @@ func takeSessionID(id, platform string) (string, string) {
 // about which harness runs the session, so its record is written without one
 // — and found again through the candidate names.
 func ResolveSession(envID, envPlatform string, sources ...string) (id, prefix string) {
-	for _, src := range sources {
-		if validSessionID(src) {
-			id = src
-			break
-		}
-	}
-	if id == "" {
+	i := slices.IndexFunc(sources, validSessionID)
+	if i < 0 {
 		return "", ""
 	}
+	id = sources[i]
 	if envPlatform == PlatformMCode {
 		return id, PlatformMCode
 	}
@@ -127,7 +124,7 @@ func validSessionID(id string) bool {
 	if len(id) == 0 || len(id) > 128 {
 		return false
 	}
-	for i := 0; i < len(id); i++ {
+	for i := range len(id) {
 		if c := id[i]; !('a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || c == '_' || c == '-') {
 			return false
 		}
@@ -255,7 +252,7 @@ func plainTaskDir(name string) bool {
 	if name == "" || name == "." || name == ".." || name == "archive" {
 		return false
 	}
-	for i := 0; i < len(name); i++ {
+	for i := range len(name) {
 		if name[i] == 0 || os.IsPathSeparator(name[i]) {
 			return false
 		}

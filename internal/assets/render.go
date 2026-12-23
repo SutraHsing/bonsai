@@ -151,19 +151,19 @@ func RenderAgentFiles(fsys fs.FS) (map[string][]byte, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
-		out[".opencode/agents/"+def.name+".md"] = []byte(fmt.Sprintf(
+		out[".opencode/agents/"+def.name+".md"] = fmt.Appendf(nil,
 			"---\nname: %s\ndescription: %s\nmode: subagent\n---\n\n%s",
-			def.name, def.description, def.body))
-		out[".codex/agents/"+def.name+".toml"] = []byte(fmt.Sprintf(
+			def.name, def.description, def.body)
+		out[".codex/agents/"+def.name+".toml"] = fmt.Appendf(nil,
 			"name = %s\ndescription = %s\ndeveloper_instructions = %s\n",
-			tomlString(def.name), tomlString(def.description), tomlString(def.body)))
+			tomlString(def.name), tomlString(def.description), tomlString(def.body))
 		out[".zcode/agents/"+def.name+".md"] = data
 		// MCode reads custom agents from its user-level data directory as
 		// <name>/agent.md with a strict-YAML frontmatter; the manifest keeps
 		// the logical path and init/update map it (see mcode.go).
-		out[".minimax/agents/"+def.name+"/agent.md"] = []byte(fmt.Sprintf(
+		out[".minimax/agents/"+def.name+"/agent.md"] = fmt.Appendf(nil,
 			"---\nname: %s\ndescription: %s\nx-mavis:\n  displayName: %s\n---\n\n%s",
-			def.name, yamlQuoted(def.description), yamlQuoted(agentDisplayName(def.name)), def.body))
+			def.name, yamlQuoted(def.description), yamlQuoted(agentDisplayName(def.name)), def.body)
 	}
 	return out, nil
 }

@@ -1,6 +1,7 @@
 package assets
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -8,7 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -35,7 +36,7 @@ func newTestSet(t *testing.T) (fstest.MapFS, []File, map[string]string) {
 		src[path] = &fstest.MapFile{Data: []byte(data)}
 		files = append(files, File{Path: path, SHA256: sha256Hex([]byte(data))})
 	}
-	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
+	slices.SortFunc(files, func(a, b File) int { return cmp.Compare(a.Path, b.Path) })
 	return src, files, content
 }
 
@@ -104,7 +105,7 @@ func newPlatformTestSet(t *testing.T) (fstest.MapFS, []File, map[string]string) 
 		src[path] = &fstest.MapFile{Data: []byte(data)}
 		files = append(files, File{Path: path, SHA256: sha256Hex([]byte(data))})
 	}
-	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
+	slices.SortFunc(files, func(a, b File) int { return cmp.Compare(a.Path, b.Path) })
 	return src, files, content
 }
 
@@ -369,7 +370,7 @@ func TestUpdateRetiredModifiedKept(t *testing.T) {
 	src, files, content := newTestSet(t)
 	retired := ".claude/commands/start.md"
 	retiredOld := "command v1\n"
-	base := append(append([]File{}, files...),
+	base := append(slices.Clone(files),
 		File{Path: retired, SHA256: sha256Hex([]byte(retiredOld))})
 	for path, data := range content {
 		writeDisk(t, dir, path, data)
@@ -523,7 +524,7 @@ func TestUpdateRetiredLinkDeleted(t *testing.T) {
 	dir := t.TempDir()
 	src, files, content := newTestSet(t)
 	oldSkill := ".agents/skills/old/SKILL.md"
-	base := append(append([]File{}, files...),
+	base := append(slices.Clone(files),
 		File{Path: oldSkill, SHA256: sha256Hex([]byte("old skill\n"))})
 	for path, data := range content {
 		writeDisk(t, dir, path, data)
@@ -654,10 +655,10 @@ func TestUpdateAgentRename(t *testing.T) {
 		t.Errorf("Conflicts = %v, want none", res.Conflicts)
 	}
 
-	gotRemoved := append([]string{}, res.Removed...)
-	sort.Strings(gotRemoved)
-	wantRemoved := append([]string{}, oldAgents...)
-	sort.Strings(wantRemoved)
+	gotRemoved := slices.Clone(res.Removed)
+	slices.Sort(gotRemoved)
+	wantRemoved := slices.Clone(oldAgents)
+	slices.Sort(wantRemoved)
 	if !reflect.DeepEqual(gotRemoved, wantRemoved) {
 		t.Errorf("Removed = %v, want %v", gotRemoved, wantRemoved)
 	}
@@ -671,7 +672,7 @@ func TestUpdateAgentRename(t *testing.T) {
 	for _, f := range res.Files {
 		written = append(written, f.Path)
 	}
-	sort.Strings(written)
+	slices.Sort(written)
 	wantWritten := []string{".claude/agents/bonsai-coder.md", ".claude/agents/bonsai-doc-reviewer.md", ".claude/agents/bonsai-reviewer.md"}
 	if !reflect.DeepEqual(written, wantWritten) {
 		t.Errorf("Files = %v, want %v", written, wantWritten)

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -391,7 +392,7 @@ func TestPhaseSkillCoversSuccessors(t *testing.T) {
 		StatusReviewing: "bonsai-review",
 		StatusFinishing: "bonsai-finish",
 	}
-	for status := range next {
+	for status := range maps.Keys(next) {
 		if skill, ok := phaseSkill[status]; !ok || skill != want[status] {
 			t.Errorf("phaseSkill[%q] = %q, %v; want %q", status, skill, ok, want[status])
 		}

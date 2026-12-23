@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -141,7 +142,7 @@ func Init(dir, version string, platforms []Platform) (Result, error) {
 		hooks = append(hooks, spec.platform)
 	}
 	if len(hooks) > 0 {
-		res.HooksAdded = append([]Platform(nil), hooks...)
+		res.HooksAdded = slices.Clone(hooks)
 	}
 	if err := writeManifest(dir, version, sha256Hex([]byte(HarnessBlock())), platforms, hooks, files); err != nil {
 		return res, err

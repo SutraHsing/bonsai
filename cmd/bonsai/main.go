@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -74,12 +75,9 @@ const openCodeHookLine = "OpenCode runs the SessionStart hook through .opencode/
 // wroteOpenCodePlugin reports whether files — what a pass wrote — holds
 // OpenCode's plugin.
 func wroteOpenCodePlugin(files []assets.File) bool {
-	for _, f := range files {
-		if f.Path == assets.OpenCodePlugin {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(files, func(f assets.File) bool {
+		return f.Path == assets.OpenCodePlugin
+	})
 }
 
 func main() {
@@ -195,12 +193,12 @@ func selectPlatforms(raw []string, stdin io.Reader) ([]assets.Platform, error) {
 	}
 	fmt.Print("Platforms [all]: ")
 	line, err := bufio.NewReader(stdin).ReadString('\n')
-	if err != nil && err != io.EOF {
+	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, err
 	}
 	input := strings.TrimSpace(line)
 	if input == "" {
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return nil, errors.New("no platform selected: pass --platform claude,opencode,codex,zcode,mcode or --platform all")
 		}
 		return assets.ParsePlatforms([]string{"all"})

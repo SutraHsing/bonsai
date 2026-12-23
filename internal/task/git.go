@@ -59,7 +59,7 @@ func linkedWorktree(root, dir string) (string, error) {
 		return "", err
 	}
 	seen := 0 // worktree lines so far: the first is the main checkout
-	for _, line := range strings.Split(out, "\n") {
+	for line := range strings.SplitSeq(out, "\n") {
 		path, ok := strings.CutPrefix(line, "worktree ")
 		if !ok {
 			continue

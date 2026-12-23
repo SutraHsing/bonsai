@@ -313,7 +313,7 @@ func TestUpdateMCodeModifiedConflictAndForce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	modified := append(append([]byte{}, original...), []byte("# local\n")...)
+	modified := append(bytes.Clone(original), "# local\n"...)
 	if err := os.WriteFile(edited, modified, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -417,7 +417,7 @@ func TestUpdateMCodeDeselectLeavesFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	modified := append(append([]byte{}, original...), []byte("# local\n")...)
+	modified := append(bytes.Clone(original), "# local\n"...)
 	if err := os.WriteFile(edited, modified, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -516,7 +516,7 @@ func TestUpdateMCodeReselectModifiedConflicts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	modified := append(append([]byte{}, original...), []byte("# local\n")...)
+	modified := append(bytes.Clone(original), "# local\n"...)
 	if err := os.WriteFile(reviewer, modified, 0o644); err != nil {
 		t.Fatal(err)
 	}

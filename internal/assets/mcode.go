@@ -41,13 +41,13 @@ func isMCodeAgent(path string) bool {
 // is mapped, not all of .minimax/, so project-level config assets stay in
 // the project.
 func assetPath(dir, path string) (string, error) {
-	if !isMCodeAgent(path) {
+	rest, ok := strings.CutPrefix(path, MCodeAgentsPrefix)
+	if !ok {
 		return filepath.Join(dir, filepath.FromSlash(path)), nil
 	}
 	dataDir, err := mcodeDataDir()
 	if err != nil {
 		return "", err
 	}
-	rest := strings.TrimPrefix(path, MCodeAgentsPrefix)
 	return filepath.Join(dataDir, "agents", filepath.FromSlash(rest)), nil
 }

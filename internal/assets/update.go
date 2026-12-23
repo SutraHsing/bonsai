@@ -222,7 +222,7 @@ func Update(dir, version string, src fs.FS, files []File, harness string, force 
 		}
 	}
 
-	next := append(append([]File{}, live...), carried...)
+	next := append(slices.Clone(live), carried...)
 	if err := writeManifest(dir, version, sha256Hex([]byte(harness)), effective, hooks, next); err != nil {
 		return res, err
 	}
@@ -406,10 +406,14 @@ func retiredSkills(base []File, src fs.FS) (map[string]bool, error) {
 // skillOf maps an asset path under .agents/skills/<name>/ to <name>.
 func skillOf(path string) (string, bool) {
 	rest, ok := strings.CutPrefix(path, ".agents/skills/")
-	if !ok || !strings.Contains(rest, "/") {
+	if !ok {
 		return "", false
 	}
-	return rest[:strings.IndexByte(rest, '/')], true
+	name, _, hasSlash := strings.Cut(rest, "/")
+	if !hasSlash {
+		return "", false
+	}
+	return name, true
 }
 
 // skillLink recognizes a bonsai skill symlink target: ../../.agents/skills/<name>.

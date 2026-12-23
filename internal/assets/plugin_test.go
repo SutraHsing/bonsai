@@ -90,7 +90,7 @@ func TestOpenCodePluginContract(t *testing.T) {
 // hangs is killed and reported with the status it was killed with.
 func runPluginHarness(t *testing.T, node, path, work, scenario string) (string, int) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, node, opencodePluginHarness, path, work, scenario).CombinedOutput()
 	if err == nil {

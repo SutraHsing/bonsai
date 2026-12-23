@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -169,7 +170,7 @@ func TestInitFreshProject(t *testing.T) {
 			t.Errorf("manifest missing %s", p)
 		}
 	}
-	for p := range installed {
+	for p := range maps.Keys(installed) {
 		if strings.HasPrefix(p, ".claude/commands/") {
 			t.Errorf("manifest lists %s; commands retired with the bonsai-start skill", p)
 		}

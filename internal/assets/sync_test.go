@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -107,7 +108,7 @@ func TestRenderedAgentsMatchRoot(t *testing.T) {
 			t.Errorf("%s differs from the root rendering; run go generate ./internal/assets", path)
 		}
 	}
-	for path := range got {
+	for path := range maps.Keys(got) {
 		if _, ok := want[path]; !ok {
 			t.Errorf("embedded rendered %s has no root source; run go generate ./internal/assets", path)
 		}

@@ -446,7 +446,7 @@ func TestBindUsageText(t *testing.T) {
 	}
 	// Every description of the command block starts in column 25 — on the
 	// command's line, or, for bind, on the line under it.
-	for _, line := range strings.Split(taskUsage, "\n") {
+	for line := range strings.SplitSeq(taskUsage, "\n") {
 		rest, ok := strings.CutPrefix(line, "  ")
 		if !ok {
 			continue // only the command lines are indented two spaces

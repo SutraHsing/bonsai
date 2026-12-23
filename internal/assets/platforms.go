@@ -2,6 +2,7 @@ package assets
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -20,12 +21,7 @@ const (
 var AllPlatforms = []Platform{PlatformClaude, PlatformOpenCode, PlatformCodex, PlatformZCode, PlatformMCode}
 
 func knownPlatform(p Platform) bool {
-	for _, q := range AllPlatforms {
-		if p == q {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(AllPlatforms, p)
 }
 
 func platformIDs() string {
@@ -41,7 +37,7 @@ func platformIDs() string {
 func ParsePlatforms(values []string) ([]Platform, error) {
 	selected := map[Platform]bool{}
 	for _, raw := range values {
-		for _, part := range strings.Split(raw, ",") {
+		for part := range strings.SplitSeq(raw, ",") {
 			part = strings.TrimSpace(part)
 			if part == "" {
 				continue
@@ -92,12 +88,7 @@ func canonicalPlatforms(platforms []Platform) ([]Platform, error) {
 }
 
 func hasPlatform(platforms []Platform, p Platform) bool {
-	for _, q := range platforms {
-		if q == p {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(platforms, p)
 }
 
 // PlatformOf reports which platform owns path, by its top-level prefix.

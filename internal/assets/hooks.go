@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -212,7 +214,7 @@ func readHookConfig(dir string, spec hookSpec) (*hookConfig, error) {
 	// A second Decode, not dec.More(): More only asks whether another value
 	// follows, reading a stray } or ] as "nothing more" and silently dropping it.
 	var trailing any
-	if err := dec.Decode(&trailing); err != io.EOF {
+	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
 		if err == nil {
 			return nil, fmt.Errorf("parsing %s: unexpected data after the top-level value", spec.file)
 		}
@@ -230,7 +232,7 @@ func readHookConfig(dir string, spec hookSpec) (*hookConfig, error) {
 		}
 		obj = object(obj, key)
 	}
-	sessionPath := strings.Join(append(append([]string{}, spec.parents...), "SessionStart"), ".")
+	sessionPath := strings.Join(append(slices.Clone(spec.parents), "SessionStart"), ".")
 	if raw, there := obj["SessionStart"]; there {
 		if _, isArray := raw.([]any); !isArray {
 			return nil, fmt.Errorf("%s: %s must be an array", spec.file, sessionPath)
@@ -393,7 +395,7 @@ func (c *hookConfig) remove() bool {
 // bonsai's: what a written hooks.enabled switches on besides our own.
 func (c *hookConfig) otherEntries() int {
 	n := 0
-	for _, v := range c.container() {
+	for v := range maps.Values(c.container()) {
 		groups, _ := v.([]any)
 		for _, g := range groups {
 			_, entries := group(g)

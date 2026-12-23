@@ -1,6 +1,8 @@
 package assets
 
 import (
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -197,9 +199,5 @@ func TestRenderMCodeNames(t *testing.T) {
 }
 
 func keys(m map[string][]byte) []string {
-	var out []string
-	for k := range m {
-		out = append(out, k)
-	}
-	return out
+	return slices.Collect(maps.Keys(m))
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -140,10 +141,8 @@ func (s *Store) Resolve(arg string) (string, error) {
 			return "", fmt.Errorf("multiple unfinished tasks, specify one:\n%s", candidates(unfinished))
 		}
 	}
-	for _, e := range entries {
-		if e.Dir == arg {
-			return e.Dir, nil
-		}
+	if i := slices.IndexFunc(entries, func(e Entry) bool { return e.Dir == arg }); i >= 0 {
+		return entries[i].Dir, nil
 	}
 	var matches []Entry
 	for _, e := range entries {
