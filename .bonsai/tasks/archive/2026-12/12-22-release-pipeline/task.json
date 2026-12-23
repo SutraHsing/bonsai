@@ -1,0 +1,8 @@
+{
+  "status": "finished",
+  "title": "Release pipeline: version from build info, CI on three OSes, GoReleaser, npm packaging",
+  "base": "c276510fe065cd92f206c58edee89afc666e0800",
+  "branch": "release-pipeline",
+  "worktree": "../bonsai-worktrees/12-22-release-pipeline",
+  "finishedAt": "2026-12-23T13:10:30+08:00"
+}
