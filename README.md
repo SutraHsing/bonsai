@@ -14,9 +14,35 @@ repository's own features are built through Bonsai tasks.
 
 ## Install
 
+The command is `bonsai`. Install it one of three ways:
+
 ```sh
 go install github.com/SutraHsing/bonsai/cmd/bonsai@latest
 ```
+
+```sh
+npm install --global bonsai-do
+```
+
+Or download a prebuilt archive from the
+[latest release](https://github.com/SutraHsing/bonsai/releases/latest):
+Windows archives are zip, and `checksums.txt` lists every file's SHA-256.
+`bonsai --version` reports the version the binary was built from — `dev` for
+a local `go build` from a working tree.
+
+Prebuilt binaries and the npm packages cover six platforms; npm installs the
+matching `bonsai-do-<platform>` package alongside `bonsai-do`:
+
+| OS | Architecture | npm platform package |
+|---|---|---|
+| macOS (`darwin`) | x86-64 (`x64`) | `bonsai-do-darwin-x64` |
+| macOS (`darwin`) | ARM64 (`arm64`) | `bonsai-do-darwin-arm64` |
+| Linux (`linux`) | x86-64 (`x64`) | `bonsai-do-linux-x64` |
+| Linux (`linux`) | ARM64 (`arm64`) | `bonsai-do-linux-arm64` |
+| Windows (`win32`) | x86-64 (`x64`) | `bonsai-do-win32-x64` |
+| Windows (`win32`) | ARM64 (`arm64`) | `bonsai-do-win32-arm64` |
+
+On other platforms, `go install` builds from source.
 
 Then set up a project: run `bonsai init` in its root. It interactively asks
 which coding-agent platforms to install for — Claude Code (`claude`), OpenCode

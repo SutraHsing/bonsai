@@ -1,0 +1,21 @@
+{
+  "name": "bonsai-do-linux-x64",
+  "version": "0.0.0",
+  "description": "Bonsai CLI binary for Linux on x86-64",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SutraHsing/bonsai.git"
+  },
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "files": [
+    "bin/",
+    "LICENSE",
+    "THIRD_PARTY_LICENSES.md"
+  ]
+}

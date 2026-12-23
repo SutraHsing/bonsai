@@ -45,8 +45,8 @@ func TestRunInitOutput(t *testing.T) {
 	if !strings.Contains(out, ".bonsai/assets.json") {
 		t.Errorf("output should name the manifest:\n%s", out)
 	}
-	if !strings.Contains(out, "version "+version) {
-		t.Errorf("output should report version %q:\n%s", version, out)
+	if !strings.Contains(out, "version "+buildVersion()) {
+		t.Errorf("output should report version %q:\n%s", buildVersion(), out)
 	}
 	if !strings.Contains(out, "platforms: claude, opencode, codex, zcode, mcode") {
 		t.Errorf("output should report the selected platforms:\n%s", out)

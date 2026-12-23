@@ -1,0 +1,25 @@
+{
+  "name": "bonsai-do",
+  "version": "0.0.0",
+  "description": "Agent-native workflow toolkit for coding agents",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SutraHsing/bonsai.git"
+  },
+  "bin": {
+    "bonsai": "bin/bonsai.js"
+  },
+  "files": ["bin/", "LICENSE", "THIRD_PARTY_LICENSES.md"],
+  "engines": {
+    "node": ">=18"
+  },
+  "optionalDependencies": {
+    "bonsai-do-darwin-arm64": "0.0.0",
+    "bonsai-do-darwin-x64": "0.0.0",
+    "bonsai-do-linux-arm64": "0.0.0",
+    "bonsai-do-linux-x64": "0.0.0",
+    "bonsai-do-win32-arm64": "0.0.0",
+    "bonsai-do-win32-x64": "0.0.0"
+  }
+}

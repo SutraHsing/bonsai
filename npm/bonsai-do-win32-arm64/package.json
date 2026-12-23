@@ -1,0 +1,21 @@
+{
+  "name": "bonsai-do-win32-arm64",
+  "version": "0.0.0",
+  "description": "Bonsai CLI binary for Windows on ARM64",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SutraHsing/bonsai.git"
+  },
+  "os": [
+    "win32"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "files": [
+    "bin/",
+    "LICENSE",
+    "THIRD_PARTY_LICENSES.md"
+  ]
+}

@@ -20,7 +20,7 @@ import (
 
 // version is overridden at build time via:
 //
-//	go build -ldflags "-X main.version=x.y.z"
+//	go build -ldflags "-X main.version=v1.2.3"
 var version = "dev"
 
 const rootUsage = `usage: bonsai <command> [args]
@@ -88,7 +88,7 @@ func main() {
 	flag.Parse()
 
 	if *showVersion {
-		fmt.Println("bonsai " + version)
+		fmt.Println("bonsai " + buildVersion())
 		return
 	}
 
@@ -250,7 +250,8 @@ func runInitWith(args []string, stdin io.Reader) error {
 	if err != nil {
 		return err
 	}
-	res, err := assets.Init(dir, version, platforms)
+	v := buildVersion()
+	res, err := assets.Init(dir, v, platforms)
 	if err != nil {
 		return err
 	}
@@ -264,7 +265,7 @@ func runInitWith(args []string, stdin io.Reader) error {
 	if res.CLAUDE {
 		fmt.Println("CLAUDE.md -> AGENTS.md")
 	}
-	fmt.Printf("manifest: %s (version %s)\n", filepath.Join(".bonsai", "assets.json"), version)
+	fmt.Printf("manifest: %s (version %s)\n", filepath.Join(".bonsai", "assets.json"), v)
 	fmt.Printf("platforms: %s\n", joinPlatforms(res.Platforms))
 	if res.MCodeAgentsDir != "" {
 		fmt.Printf("MCode custom agents: %s (user-level, outside the project)\n", res.MCodeAgentsDir)
@@ -313,7 +314,8 @@ func runUpdate(args []string) error {
 	if err != nil {
 		return err
 	}
-	res, err := assets.Update(dir, version, assets.FS(), files, assets.HarnessBlock(), *force, platforms)
+	v := buildVersion()
+	res, err := assets.Update(dir, v, assets.FS(), files, assets.HarnessBlock(), *force, platforms)
 	if err != nil {
 		return err
 	}
@@ -324,7 +326,7 @@ func runUpdate(args []string) error {
 		fmt.Printf("- %s\n", p)
 	}
 	fmt.Printf("AGENTS.md: harness block %s\n", res.Agents)
-	fmt.Printf("manifest: %s (version %s)\n", filepath.Join(".bonsai", "assets.json"), version)
+	fmt.Printf("manifest: %s (version %s)\n", filepath.Join(".bonsai", "assets.json"), v)
 	fmt.Printf("platforms: %s\n", joinPlatforms(res.Platforms))
 	if res.MCodeAgentsDir != "" {
 		fmt.Printf("MCode custom agents: %s (user-level, outside the project)\n", res.MCodeAgentsDir)
