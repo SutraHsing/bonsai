@@ -6,6 +6,7 @@ Bonsai is an agent-native workflow toolkit (Go CLI + agent assets). It is shaped
 
 - Keep dependencies minimal; stdlib first.
 - Documentation lives inline: code comments and this file, not separate spec trees.
+- A skill under `.agents/skills/` ships only when its `SKILL.md` frontmatter has `bonsai-distribute: true`; untagged skills stay in this repository.
 - Hooks are seasoning: a few, small, event-driven; native agent mechanisms come first.
 - Match the surrounding code style; comment density follows the code, not a template.
 - CLAUDE.md is a symlink to AGENTS.md: one guide, whichever your harness loads.

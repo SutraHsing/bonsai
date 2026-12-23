@@ -1,6 +1,7 @@
 ---
 name: bonsai-start
 description: Start this session's work on a bonsai task — establish the session task, then route on its status to the phase skill. Use when the user wants to start or resume bonsai task work, or new work arrives in a session with no task.
+bonsai-distribute: true
 ---
 
 The session's entry into the bonsai workflow.

@@ -12,7 +12,10 @@
 //
 //	go generate ./internal/assets
 //
-// and sync_test.go fails when the two sides drift.
+// and sync_test.go fails when the two sides drift. Under .agents/skills,
+// only a skill whose SKILL.md frontmatter carries DistributeTag is synced
+// into tree/ and shipped; the rest stay in this repository for its own
+// agents.
 package assets
 
 import (
@@ -38,6 +41,38 @@ var SyncedDirs = []string{
 	".agents/skills",
 	".claude/agents",
 	".opencode/plugins",
+}
+
+// DistributeTag is the SKILL.md frontmatter line that marks a skill
+// directory under .agents/skills as distributed: sync embeds it into
+// tree/, so bonsai init ships it. A skill without the line stays in this
+// repository for its own agents.
+const DistributeTag = "bonsai-distribute: true"
+
+// SkillDistributed reports whether a SKILL.md's frontmatter carries
+// DistributeTag. Only the block from a first --- line to the next ---
+// counts.
+func SkillDistributed(skillMD []byte) bool {
+	lines := strings.Split(string(skillMD), "\n")
+	if len(lines) == 0 || strings.TrimSuffix(lines[0], "\r") != "---" {
+		return false
+	}
+	end := -1
+	for i := 1; i < len(lines); i++ {
+		if strings.TrimSpace(lines[i]) == "---" {
+			end = i
+			break
+		}
+	}
+	if end < 0 {
+		return false
+	}
+	for _, line := range lines[1:end] {
+		if strings.TrimSpace(line) == DistributeTag {
+			return true
+		}
+	}
+	return false
 }
 
 // SyncedFiles are repository-root files that sync copies into tree/ at a

@@ -2,6 +2,7 @@ package assets
 
 import (
 	"bytes"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -135,12 +136,18 @@ func TestEveryCanonicalAssetIsEmbedded(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			if !d.Type().IsRegular() {
-				return nil
-			}
 			rel, err := filepath.Rel(root, path)
 			if err != nil {
 				return err
+			}
+			if d.IsDir() && filepath.Dir(rel) == filepath.Join(".agents", "skills") {
+				data, err := os.ReadFile(filepath.Join(path, "SKILL.md"))
+				if err != nil || !SkillDistributed(data) {
+					return fs.SkipDir
+				}
+			}
+			if !d.Type().IsRegular() {
+				return nil
 			}
 			if !embedded[filepath.ToSlash(rel)] {
 				t.Errorf("%s is not embedded; run go generate ./internal/assets", rel)
@@ -155,6 +162,99 @@ func TestEveryCanonicalAssetIsEmbedded(t *testing.T) {
 		if !embedded[installPath] {
 			t.Errorf("%s is not embedded; run go generate ./internal/assets", installPath)
 		}
+	}
+}
+
+// TestSkillDistributed covers the frontmatter-only reading of DistributeTag:
+// the tag counts only inside a closed frontmatter block.
+func TestSkillDistributed(t *testing.T) {
+	tests := []struct {
+		name string
+		doc  string
+		want bool
+	}{
+		{"tag in frontmatter", "---\nname: demo\ndescription: Does the demo.\nbonsai-distribute: true\n---\n\nBody.\n", true},
+		{"crlf line endings", "---\r\nname: demo\r\nbonsai-distribute: true\r\n---\r\n", true},
+		{"surrounding whitespace", "---\n  bonsai-distribute: true  \n---\n", true},
+		{"only in body", "---\nname: demo\ndescription: Does the demo.\n---\n\nbonsai-distribute: true\n", false},
+		{"false value", "---\nname: demo\nbonsai-distribute: false\n---\n", false},
+		{"no frontmatter", "bonsai-distribute: true\n", false},
+		{"unclosed frontmatter with tag", "---\nname: demo\nbonsai-distribute: true\n", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := SkillDistributed([]byte(tt.doc)); got != tt.want {
+				t.Errorf("SkillDistributed() = %v; want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestLocalSkillsStayInRepo pins the untagged skills under .agents/skills as
+// this repository's own: valid frontmatter, absent from the embedded tree,
+// and linked under .claude/skills for Claude Code to discover them.
+func TestLocalSkillsStayInRepo(t *testing.T) {
+	root := repoRoot(t)
+	entries, err := os.ReadDir(filepath.Join(root, ".agents", "skills"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := 0
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		data, err := os.ReadFile(filepath.Join(root, ".agents", "skills", name, "SKILL.md"))
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			t.Fatal(err)
+		}
+		if SkillDistributed(data) {
+			continue
+		}
+		local++
+		skillMD := ".agents/skills/" + name + "/SKILL.md"
+		if problems := frontmatterFileProblems(skillMD, string(data)); len(problems) > 0 {
+			t.Errorf("local skill frontmatter: %v", problems)
+		}
+		if _, err := fs.Stat(FS(), ".agents/skills/"+name); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("local skill %s is in the embedded tree (fs.Stat err = %v); untagged skills stay in this repository", name, err)
+		}
+		target := "../../.agents/skills/" + name
+		link := filepath.Join(root, ".claude", "skills", name)
+		info, err := os.Lstat(link)
+		if err != nil {
+			t.Errorf(".claude/skills/%s: %v", name, err)
+			continue
+		}
+		switch {
+		case info.Mode()&os.ModeSymlink != 0:
+			got, err := os.Readlink(link)
+			if err != nil {
+				t.Errorf(".claude/skills/%s: %v", name, err)
+				continue
+			}
+			if filepath.ToSlash(got) != target {
+				t.Errorf(".claude/skills/%s -> %q; want %q", name, got, target)
+			}
+		case info.Mode().IsRegular():
+			content, err := os.ReadFile(link)
+			if err != nil {
+				t.Errorf(".claude/skills/%s: %v", name, err)
+				continue
+			}
+			if strings.TrimSpace(string(content)) != target {
+				t.Errorf(".claude/skills/%s contains %q; want %q", name, content, target)
+			}
+		default:
+			t.Errorf(".claude/skills/%s is neither a symlink nor a regular file", name)
+		}
+	}
+	if local == 0 {
+		t.Error("no untagged local skill under .agents/skills; expected at least one")
 	}
 }
 

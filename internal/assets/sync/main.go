@@ -42,12 +42,18 @@ func run() error {
 			if err != nil {
 				return err
 			}
-			if !d.Type().IsRegular() {
-				return nil
-			}
 			rel, err := filepath.Rel(root, path)
 			if err != nil {
 				return err
+			}
+			if d.IsDir() && filepath.Dir(rel) == filepath.Join(".agents", "skills") {
+				data, err := os.ReadFile(filepath.Join(path, "SKILL.md"))
+				if err != nil || !assets.SkillDistributed(data) {
+					return fs.SkipDir
+				}
+			}
+			if !d.Type().IsRegular() {
+				return nil
 			}
 			data, err := os.ReadFile(path)
 			if err != nil {

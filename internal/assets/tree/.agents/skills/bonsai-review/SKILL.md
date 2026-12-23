@@ -1,6 +1,7 @@
 ---
 name: bonsai-review
 description: Reviewing phase of an active task — dispatch the bonsai-reviewer subagent to audit the diff against the task docs and fix what it finds, or, after a self-check, ask whether to finish. Use when task status is reviewing.
+bonsai-distribute: true
 ---
 
 Phase 3. Review is a repair pass, not a report: the reviewer agent fixes what it finds and proves the fixes.

@@ -1,6 +1,7 @@
 ---
 name: bonsai-finish
 description: Finishing phase of an active task — land the commits, archive the task. Use when task status is finishing.
+bonsai-distribute: true
 ---
 
 Phase 4. Land the work and leave a trail.
