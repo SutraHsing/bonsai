@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -304,9 +305,9 @@ func updateLinks(dir string, src fs.FS, base []File) ([]Link, error) {
 		if !s.IsDir() {
 			continue
 		}
-		rel := filepath.Join(".claude", "skills", s.Name())
-		target := filepath.Join("..", "..", ".agents", "skills", s.Name())
-		if err := ensureSymlink(filepath.Join(dir, rel), target); err != nil {
+		rel := path.Join(".claude", "skills", s.Name())
+		target := path.Join("..", "..", ".agents", "skills", s.Name())
+		if err := ensureSymlink(filepath.Join(dir, filepath.FromSlash(rel)), target); err != nil {
 			return nil, err
 		}
 		links = append(links, Link{Path: rel, Target: target})
@@ -412,7 +413,10 @@ func skillOf(path string) (string, bool) {
 }
 
 // skillLink recognizes a bonsai skill symlink target: ../../.agents/skills/<name>.
+// Windows stores a symlink target with backslashes, so separators are
+// normalized first and links written on Windows still count as bonsai's.
 func skillLink(target string) (string, bool) {
+	target = filepath.ToSlash(target)
 	rest, ok := strings.CutPrefix(target, "../../.agents/skills/")
 	if !ok || rest == "" || strings.Contains(rest, "/") {
 		return "", false

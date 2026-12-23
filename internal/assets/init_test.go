@@ -45,13 +45,15 @@ func diskSum(t *testing.T, dir, rel string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// readLink returns the symlink target in slash form so assertions read the
+// same on Windows, where os.Symlink stores a target with backslashes.
 func readLink(t *testing.T, dir, rel string) string {
 	t.Helper()
 	target, err := os.Readlink(filepath.Join(dir, filepath.FromSlash(rel)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return target
+	return filepath.ToSlash(target)
 }
 
 // snapshotTree maps every regular file ("file:<path>", sha256) and symlink

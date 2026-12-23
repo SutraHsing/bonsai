@@ -225,13 +225,25 @@ func TestPlainTaskDir(t *testing.T) {
 // written for it is followed.
 func TestNewNamesArePlainTaskDirs(t *testing.T) {
 	s := newTestStore(t)
-	for _, slug := range []string{"demo", "archive", "a.b", "..dots", "end..", ".hidden", "a b", "a-b_c", "ü", "-"} {
+	for _, slug := range []string{"demo", "archive", "a.b", "..dots", ".hidden", "a b", "a-b_c", "ü", "-"} {
 		name, err := s.New(slug, "a title")
 		if err != nil {
 			t.Fatalf("New(%q): %v", slug, err)
 		}
 		if !plainTaskDir(name) {
 			t.Errorf("New(%q) made %q, which plainTaskDir rejects", slug, name)
+		}
+	}
+}
+
+// TestNewRejectsNonPortableSlugs covers slugs that cannot be a directory
+// name on every supported system: task directories travel through git, and
+// Windows drops a trailing dot or space and rejects the reserved characters.
+func TestNewRejectsNonPortableSlugs(t *testing.T) {
+	s := newTestStore(t)
+	for _, slug := range []string{"end..", "trail ", "a:b", "a*b", "a?b", `a"b`, "a<b", "a>b", "a|b", "a\tb"} {
+		if _, err := s.New(slug, "a title"); err == nil || !strings.Contains(err.Error(), "invalid task slug") {
+			t.Errorf("New(%q) = %v, want an invalid task slug error", slug, err)
 		}
 	}
 }

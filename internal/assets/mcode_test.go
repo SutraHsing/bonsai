@@ -132,6 +132,7 @@ func TestMCodeDataDirPriority(t *testing.T) {
 		t.Setenv("MINIMAX_DATA_DIR", "")
 		t.Setenv("MAVIS_DATA_DIR", "")
 		t.Setenv("HOME", home)
+		t.Setenv("USERPROFILE", home) // os.UserHomeDir reads USERPROFILE on Windows
 		got, err := mcodeDataDir()
 		if want := filepath.Join(home, ".minimax"); err != nil || got != want {
 			t.Errorf("mcodeDataDir = %q, %v; want %q", got, err, want)
@@ -143,6 +144,7 @@ func TestMCodeDataDirPriority(t *testing.T) {
 		t.Setenv("MINIMAX_DATA_DIR", "")
 		t.Setenv("MAVIS_DATA_DIR", "  ")
 		t.Setenv("HOME", home)
+		t.Setenv("USERPROFILE", home) // os.UserHomeDir reads USERPROFILE on Windows
 		got, err := mcodeDataDir()
 		if want := filepath.Join(home, ".minimax"); err != nil || got != want {
 			t.Errorf("mcodeDataDir = %q, %v; want %q", got, err, want)

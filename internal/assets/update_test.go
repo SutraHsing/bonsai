@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -264,7 +265,7 @@ func TestUpdateSegmentOutcomes(t *testing.T) {
 			if got := readDisk(t, dir, "AGENTS.md"); got != tt.after {
 				t.Errorf("AGENTS.md =\n%q\nwant\n%q", got, tt.after)
 			}
-			if tt.agents != "" { // a pre-existing file keeps its mode
+			if tt.agents != "" && runtime.GOOS != "windows" { // a pre-existing file keeps its mode (Windows has no Unix permission bits)
 				if fi, err := os.Stat(filepath.Join(dir, "AGENTS.md")); err != nil || fi.Mode().Perm() != 0o600 {
 					t.Errorf("AGENTS.md mode = %v (%v), want 0600 kept", fi.Mode().Perm(), err)
 				}

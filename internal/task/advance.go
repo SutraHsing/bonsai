@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"time"
 )
@@ -108,7 +109,7 @@ func (s *Store) archiveFinished(name string, t Task, from string) (Task, error) 
 	now := time.Now()
 	t.FinishedAt = now.Format(time.RFC3339)
 	month := now.Format("2006-01")
-	relDest := filepath.Join(".bonsai", "tasks", "archive", month, name)
+	relDest := path.Join(".bonsai", "tasks", "archive", month, name)
 	dest := filepath.Join(s.tasksDir, "archive", month, name)
 
 	before, err := os.ReadFile(s.file(name))
@@ -138,13 +139,14 @@ func (s *Store) archiveFinished(name string, t Task, from string) (Task, error) 
 
 // worktreePath is a worktree as task.json records it: relative to the project
 // root — `../bonsai-worktrees/12-21-demo`, reading like the convention that
-// put it there — so the file, once archived into git, carries no path of the
-// machine it was written on. Where no relative path exists (another volume,
-// on Windows), the absolute one is recorded.
+// put it there — in slash form on every system, so the file, once archived
+// into git, carries no path of the machine it was written on and reads the
+// same on Windows. Where no relative path exists (another volume, on
+// Windows), the absolute one is recorded, also slash-separated.
 func worktreePath(root, worktree string) string {
 	rel, err := filepath.Rel(root, worktree)
 	if err != nil {
-		return worktree
+		return filepath.ToSlash(worktree)
 	}
-	return rel
+	return filepath.ToSlash(rel)
 }
