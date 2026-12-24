@@ -28,3 +28,10 @@ checksum:
 
 changelog:
   sort: asc
+  filters:
+    exclude:
+      - '^chore\(task\):'
+
+release:
+  # Hand-written highlights for a tag: .github/release-notes/<tag>.md
+  header: '{{ with readFile (printf ".github/release-notes/%s.md" .Tag) }}{{ . }}{{ "\n" }}{{ end }}'

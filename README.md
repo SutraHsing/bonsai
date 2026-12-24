@@ -69,8 +69,13 @@ The command is `bonsai`. Install it with Go:
 go install github.com/SutraHsing/bonsai/cmd/bonsai@latest
 ```
 
-Or install the npm package, `npm install --global bonsai-do`, or download a
-prebuilt archive from the
+Or install it with npm:
+
+```sh
+npm install --global bonsai-do
+```
+
+Or download a prebuilt archive from the
 [latest release](https://github.com/SutraHsing/bonsai/releases/latest).
 
 Then run `bonsai init` in your project's root and choose the coding-agent

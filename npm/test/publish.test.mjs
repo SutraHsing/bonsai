@@ -91,6 +91,10 @@ test("dry run stages seven packages in publish order", (t) => {
     Object.fromEntries(targets.map((x) => [`bonsai-do-${x.platform}`, "1.2.3"])),
   );
   assert.ok(statSync(path.join(entryDir, "bin", "bonsai.js")).mode & 0o111);
+  assert.equal(
+    readFileSync(path.join(entryDir, "README.md"), "utf8"),
+    readFileSync(path.join(repoRoot, "npm", "bonsai-do", "README.md"), "utf8"),
+  );
 
   for (const x of targets) {
     const name = `bonsai-do-${x.platform}`;
