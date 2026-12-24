@@ -353,7 +353,7 @@ func TestVerifyOnlyDoesNotPublish(t *testing.T) {
 			t.Errorf("verify-only ran a publishing or waiting command: %s", call)
 		}
 	}
-	for _, line := range strings.Split(f.stdout.String(), "\n") {
+	for line := range strings.SplitSeq(f.stdout.String(), "\n") {
 		if strings.HasPrefix(line, "tag:") || strings.HasPrefix(line, "workflow:") || strings.HasPrefix(line, "ci:") || strings.HasPrefix(line, "preflight:") {
 			t.Errorf("verify-only printed stage line %q", line)
 		}

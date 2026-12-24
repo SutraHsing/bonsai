@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -129,10 +130,8 @@ func checkReleaseAssets(names []string) error {
 	if len(names) != releaseAssets {
 		return fmt.Errorf("%d assets, want %d (%s)", len(names), releaseAssets, strings.Join(names, ", "))
 	}
-	for _, name := range names {
-		if name == checksumFile {
-			return nil
-		}
+	if slices.Contains(names, checksumFile) {
+		return nil
 	}
 	return fmt.Errorf("missing %s", checksumFile)
 }
