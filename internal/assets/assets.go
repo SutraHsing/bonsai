@@ -140,7 +140,7 @@ func sha256Hex(data []byte) string {
 }
 
 // HarnessMarker is the AGENTS.md heading line that marks the harness block.
-const HarnessMarker = "# Bonsai Harness Workflow Instructions"
+const HarnessMarker = "# Bonsai Workflow Instructions"
 
 // HarnessBlock returns the harness block appended to AGENTS.md — the marker
 // heading through end of file, synced from this repository's AGENTS.md.

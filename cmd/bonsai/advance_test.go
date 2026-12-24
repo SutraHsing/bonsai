@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -9,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/SutraHsing/bonsai/internal/task"
 )
 
 // requireGit skips the test where git is not installed.
@@ -75,6 +78,21 @@ func planTask(t *testing.T, slug, title string) string {
 	return dir
 }
 
+// readTask reads a task's task.json back into its record — what the tests
+// that once went through the deleted status command assert against.
+func readTask(t *testing.T, dir string) task.Task {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(".bonsai", "tasks", dir, "task.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got task.Task
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
 // worktreeDir is a task's worktree where the convention puts it: beside the
 // repository at root, under root's own directory name.
 func worktreeDir(root, name string) string {
@@ -83,7 +101,7 @@ func worktreeDir(root, name string) string {
 
 // TestAdvanceRecordsWorktree covers --worktree through the CLI: the advance
 // prints the status line, the base line, then the worktree as recorded; the
-// checkout stays on main; and status repeats the record. The path is given
+// checkout stays on main; and task.json holds the record. The path is given
 // the way an agent gives it, relative to the checkout the commands run in.
 func TestAdvanceRecordsWorktree(t *testing.T) {
 	root := gitProject(t)
@@ -106,19 +124,16 @@ func TestAdvanceRecordsWorktree(t *testing.T) {
 		t.Errorf("the checkout is on %q, want main: the worktree holds the branch", branch)
 	}
 
-	out, err = captureStdout(t, func() error { return run([]string{"task", "status", dir}) })
-	if err != nil {
-		t.Fatalf("status: %v", err)
-	}
-	if want := "Status: coding\nTitle: Demo\nBase: " + head + "\nBranch: demo\nWorktree: " + recorded + "\n"; out != want {
-		t.Errorf("status = %q, want %q", out, want)
+	wantRecord := task.Task{Status: "coding", Title: "Demo", Base: head, Branch: "demo", Worktree: recorded}
+	if got := readTask(t, dir); got != wantRecord {
+		t.Errorf("task.json = %+v, want %+v", got, wantRecord)
 	}
 }
 
-// TestStatusWorktreeWithoutBranch: a worktree on a detached HEAD is recorded
-// with no branch — the advance says so under its base line — and status
+// TestAdvanceWorktreeWithoutBranch: a worktree on a detached HEAD is recorded
+// with no branch — the advance says so under its base line — and task.json
 // still says where the code is.
-func TestStatusWorktreeWithoutBranch(t *testing.T) {
+func TestAdvanceWorktreeWithoutBranch(t *testing.T) {
 	root := gitProject(t)
 	dir := planTask(t, "demo", "Demo")
 	wt := worktreeDir(root, dir)
@@ -136,12 +151,9 @@ func TestStatusWorktreeWithoutBranch(t *testing.T) {
 		t.Errorf("advance = %q, want %q", out, want)
 	}
 
-	out, err = captureStdout(t, func() error { return run([]string{"task", "status", dir}) })
-	if err != nil {
-		t.Fatalf("status: %v", err)
-	}
-	if want := "Status: coding\nTitle: Demo\nBase: " + head + "\nWorktree: " + recorded + "\n"; out != want {
-		t.Errorf("status = %q, want %q", out, want)
+	wantRecord := task.Task{Status: "coding", Title: "Demo", Base: head, Worktree: recorded}
+	if got := readTask(t, dir); got != wantRecord {
+		t.Errorf("task.json = %+v, want %+v", got, wantRecord)
 	}
 }
 
@@ -241,18 +253,17 @@ func TestAdvanceEmptyWorktreeIsUsageError(t *testing.T) {
 	if after, err := os.ReadFile(file); err != nil || !bytes.Equal(after, before) {
 		t.Errorf("task.json changed under a refused advance (%v):\n%s", err, after)
 	}
-	out, err := captureStdout(t, func() error { return run([]string{"task", "status", dir}) })
-	if err != nil || !strings.HasPrefix(out, "Status: planning\n") {
-		t.Errorf("status = %q, %v; want the task still in planning", out, err)
+	if got := readTask(t, dir); got.Status != "planning" {
+		t.Errorf("task.json status = %q, want the task still in planning", got.Status)
 	}
 }
 
 // TestAdvanceWithoutWorktree is the other side of the empty value refused
 // above: the option left out is the flow that works in the checkout, and the
 // command carries on as before — the task moves to coding, base and branch
-// come from the checkout's HEAD, and neither the advance nor status speaks of
-// a worktree. The CLI cannot tell a forgotten option from this and does not
-// try; the refusal above is for the option given with nothing.
+// come from the checkout's HEAD, and neither the advance nor task.json speaks
+// of a worktree. The CLI cannot tell a forgotten option from this and does
+// not try; the refusal above is for the option given with nothing.
 func TestAdvanceWithoutWorktree(t *testing.T) {
 	root := gitProject(t)
 	dir := planTask(t, "demo", "Demo")
@@ -273,12 +284,9 @@ func TestAdvanceWithoutWorktree(t *testing.T) {
 		t.Errorf("task.json speaks of a worktree:\n%s", data)
 	}
 
-	out, err = captureStdout(t, func() error { return run([]string{"task", "status", dir}) })
-	if err != nil {
-		t.Fatalf("status: %v", err)
-	}
-	if want := "Status: coding\nTitle: Demo\nBase: " + head + "\nBranch: main\n"; out != want {
-		t.Errorf("status = %q, want %q", out, want)
+	wantRecord := task.Task{Status: "coding", Title: "Demo", Base: head, Branch: "main"}
+	if got := readTask(t, dir); got != wantRecord {
+		t.Errorf("task.json = %+v, want %+v", got, wantRecord)
 	}
 }
 
@@ -318,9 +326,8 @@ func TestAdvanceRefusesWorktree(t *testing.T) {
 	if after, err := os.ReadFile(file); err != nil || !bytes.Equal(after, before) {
 		t.Errorf("task.json changed under a refused advance (%v):\n%s", err, after)
 	}
-	out, err := captureStdout(t, func() error { return run([]string{"task", "status", dir}) })
-	if err != nil || !strings.HasPrefix(out, "Status: planning\n") {
-		t.Errorf("status = %q, %v; want the task still in planning", out, err)
+	if got := readTask(t, dir); got.Status != "planning" {
+		t.Errorf("task.json status = %q, want the task still in planning", got.Status)
 	}
 }
 
@@ -355,9 +362,8 @@ func TestAdvanceWorktreeOnlyWhenEnteringCoding(t *testing.T) {
 	if after, err := os.ReadFile(file); err != nil || !bytes.Equal(after, before) {
 		t.Errorf("task.json changed under a refused advance (%v):\n%s", err, after)
 	}
-	out, err := captureStdout(t, func() error { return run([]string{"task", "status", dir}) })
-	if err != nil || !strings.HasPrefix(out, "Status: coding\n") {
-		t.Errorf("status = %q, %v; want the task still in coding", out, err)
+	if got := readTask(t, dir); got.Status != "coding" {
+		t.Errorf("task.json status = %q, want the task still in coding", got.Status)
 	}
 }
 
@@ -466,13 +472,11 @@ func TestAdvanceToFinishedBare(t *testing.T) {
 
 // TestAdvanceUsageText pins the usage as written: the advance lines in the
 // task usage — the command on one line, its description on the next, where
-// every other description starts — the status line naming the worktree, and
-// the one-line usage of the command itself.
+// every other description starts — the advance line naming the worktree, and
+// the one-line usage of the command itself. The deleted status command has
+// no line left.
 func TestAdvanceUsageText(t *testing.T) {
 	if want := "  advance [--worktree <dir>] [task]\n" + strings.Repeat(" ", 24) + "move a task to its next status; finished archives the task directory\n"; !strings.Contains(taskUsage, want) {
-		t.Errorf("taskUsage lacks\n%q\n%s", want, taskUsage)
-	}
-	if want := "  status [task]         print a task's status, title, base, branch and worktree\n"; !strings.Contains(taskUsage, want) {
 		t.Errorf("taskUsage lacks\n%q\n%s", want, taskUsage)
 	}
 	if advanceUsage != "usage: bonsai task advance [--worktree <dir>] [task]" {

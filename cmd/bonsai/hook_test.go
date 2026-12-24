@@ -144,7 +144,7 @@ func TestHookSessionStartStdin(t *testing.T) {
 	if err != nil || stderr != "" {
 		t.Fatalf("hook = %v, stderr %q; want exit 0 and nothing on stderr", err, stderr)
 	}
-	if want := hookJSON("[bonsai] no session task · unfinished: " + dir + " (planning) · /bonsai-start"); stdout != want {
+	if want := hookJSON("[bonsai] no session task · 1 unfinished · follow Bonsai Workflow Instructions → /bonsai-start"); stdout != want {
 		t.Errorf("hook stdout = %q\nwant %q", stdout, want)
 	}
 
@@ -265,16 +265,17 @@ func TestHookSessionStartSources(t *testing.T) {
 	}
 }
 
-// TestHookSessionStartSilentWhenNothingToSay: a session with no unfinished
-// task to name — none at all, or bound to one that just finished — hears
-// nothing from the hook.
-func TestHookSessionStartSilentWhenNothingToSay(t *testing.T) {
+// TestHookSessionStartAnchorWhenNothingToSay: a session with no unfinished
+// task to name — none at all, or bound to one that just finished — hears the
+// anchor line pointing to the workflow, without a count.
+func TestHookSessionStartAnchorWhenNothingToSay(t *testing.T) {
 	noSession(t)
 	t.Setenv("ZCODE_SESSION_ID", "sess_a")
 	chdirProject(t)
+	anchor := "[bonsai] no session task · follow Bonsai Workflow Instructions → /bonsai-start"
 
-	if line, stderr, err := hookLine(t, ""); err != nil || line != "" || stderr != "" {
-		t.Errorf("no tasks: hook = %q, %q, %v; want silence", line, stderr, err)
+	if line, stderr, err := hookLine(t, ""); err != nil || stderr != "" || line != anchor {
+		t.Errorf("no tasks: hook = %q, %q, %v; want %q", line, stderr, err, anchor)
 	}
 	dir := newTask(t, "demo", "Demo")
 	bindTask(t, dir+" -> session sess_a\n", "demo")
@@ -282,8 +283,8 @@ func TestHookSessionStartSilentWhenNothingToSay(t *testing.T) {
 	if err := os.WriteFile(taskJSON, []byte("{\n  \"status\": \"finished\",\n  \"title\": \"Demo\"\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if line, stderr, err := hookLine(t, ""); err != nil || line != "" || stderr != "" {
-		t.Errorf("finished task: hook = %q, %q, %v; want silence", line, stderr, err)
+	if line, stderr, err := hookLine(t, ""); err != nil || stderr != "" || line != anchor {
+		t.Errorf("finished task: hook = %q, %q, %v; want %q", line, stderr, err, anchor)
 	}
 }
 
@@ -437,7 +438,8 @@ func TestBindOptionAfterTaskIsUsageError(t *testing.T) {
 
 // TestBindUsageText pins the usage as written: the bind lines in the task
 // usage, every description of that block starting where the others do, the
-// task line of the root usage, and the one-line usage of the command itself.
+// task and hook lines of the root usage, and the one-line usage of the
+// command itself.
 func TestBindUsageText(t *testing.T) {
 	if want := "  bind [--session <id>] <task>\n" + strings.Repeat(" ", 24) + "bind this session to a task\n"; !strings.Contains(taskUsage, want) {
 		t.Errorf("taskUsage lacks\n%q\n%s", want, taskUsage)
@@ -457,8 +459,11 @@ func TestBindUsageText(t *testing.T) {
 			t.Errorf("%q: description starts in column %d, want 25", strings.TrimSpace(line), start+1)
 		}
 	}
-	if !strings.Contains(rootUsage, "\n  task    task lifecycle: new, list, status, advance, bind\n") {
+	if !strings.Contains(rootUsage, "\n  task    task lifecycle: new, list, advance, bind\n") {
 		t.Errorf("rootUsage's task line is not as written:\n%s", rootUsage)
+	}
+	if !strings.Contains(rootUsage, "\n  hook    SessionStart hook: one line naming the session task, or pointing to the workflow") {
+		t.Errorf("rootUsage's hook line is not as written:\n%s", rootUsage)
 	}
 	if bindUsage != "usage: bonsai task bind [--session <id>] <task>" {
 		t.Errorf("bindUsage = %q", bindUsage)
@@ -879,8 +884,9 @@ func TestHookSessionStartProjectAnchor(t *testing.T) {
 		}
 	})
 
-	t.Run("from the worktree: unset or missing anchor stays silent", func(t *testing.T) {
+	t.Run("from the worktree: unset or missing anchor falls back to cwd", func(t *testing.T) {
 		t.Chdir(b)
+		anchor := "[bonsai] no session task · follow Bonsai Workflow Instructions → /bonsai-start"
 		for _, tt := range []struct{ name, dir string }{
 			{"unset", ""},
 			{"missing", missing},
@@ -888,8 +894,8 @@ func TestHookSessionStartProjectAnchor(t *testing.T) {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Setenv("CLAUDE_PROJECT_DIR", tt.dir)
 				stdout, stderr, err := captureOutput(t, withStdin(strings.NewReader(input)))
-				if err != nil || stdout != "" || stderr != "" {
-					t.Errorf("hook = %q, %q, %v; want silence and exit 0", stdout, stderr, err)
+				if want := hookJSON(anchor); err != nil || stderr != "" || stdout != want {
+					t.Errorf("hook = %q, %q, %v; want %q", stdout, stderr, err, want)
 				}
 			})
 		}
@@ -933,7 +939,8 @@ const mcodeHookInput = `{"source":"startup","hook_event_name":"SessionStart","se
 
 // TestHookSessionStartMCodePlainText covers MCode's hook output: the bound
 // task comes back as one plain-text line with no JSON envelope, an error line
-// takes the same plain form, and a project with no tasks says nothing.
+// takes the same plain form, and a project with no tasks gets the plain-text
+// anchor line.
 func TestHookSessionStartMCodePlainText(t *testing.T) {
 	noSession(t)
 	t.Setenv("MCODE_APP_SCHEME", "minimax-cn")
@@ -961,13 +968,16 @@ func TestHookSessionStartMCodePlainText(t *testing.T) {
 		t.Errorf("hook --session = %q, %q, %v; want %q", stdout, stderr, err, want)
 	}
 
-	t.Run("no tasks: silence and exit 0", func(t *testing.T) {
+	t.Run("no tasks: plain-text anchor line", func(t *testing.T) {
 		noSession(t)
 		t.Setenv("MCODE_APP_SCHEME", "minimax-cn")
 		chdirProject(t)
 		stdout, stderr, err := captureOutput(t, withStdin(strings.NewReader(mcodeHookInput)))
-		if err != nil || stdout != "" || stderr != "" {
-			t.Errorf("hook = %q, %q, %v; want silence and exit 0", stdout, stderr, err)
+		if want := "[bonsai] no session task · follow Bonsai Workflow Instructions → /bonsai-start\n"; err != nil || stderr != "" || stdout != want {
+			t.Errorf("hook = %q, %q, %v; want %q", stdout, stderr, err, want)
+		}
+		if strings.Contains(stdout, "{") {
+			t.Errorf("mcode hook stdout carries JSON: %q", stdout)
 		}
 	})
 

@@ -282,7 +282,7 @@ func TestHarnessSegment(t *testing.T) {
 		ok   bool
 	}{
 		{"absent", "intro\nbody\n", "", false},
-		{"marker only mention is not a line", "see # Bonsai Harness Workflow Instructions here\n", "", false},
+		{"marker only mention is not a line", "see " + HarnessMarker + " here\n", "", false},
 		{"marker inside code fence", "intro\n\n```\n" + HarnessMarker + "\n```\n\nguide\n", "", false},
 		{"crlf marker matches", "# Mine\n\n" + HarnessMarker + "\r\ncustom\r\n", HarnessMarker + "\r\ncustom\r\n", true},
 		{"marker through end", "intro\n\n" + HarnessMarker + "\nline one\nline two\n", HarnessMarker + "\nline one\nline two\n", true},

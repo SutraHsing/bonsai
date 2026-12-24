@@ -28,15 +28,14 @@ const rootUsage = `usage: bonsai <command> [args]
 commands:
   init    install the workflow assets into the current directory
   update  sync installed assets against .bonsai/assets.json
-  task    task lifecycle: new, list, status, advance, bind
-  hook    SessionStart hook: one line naming the session task, or silence`
+  task    task lifecycle: new, list, advance, bind
+  hook    SessionStart hook: one line naming the session task, or pointing to the workflow`
 
 const taskUsage = `usage: bonsai task <command> [args]
 
 commands:
   new <slug> <title>    create a planning task in .bonsai/tasks/{MM-DD-slug}
   list                  list unfinished tasks
-  status [task]         print a task's status, title, base, branch and worktree
   advance [--worktree <dir>] [task]
                         move a task to its next status; finished archives the task directory
   bind [--session <id>] <task>
@@ -363,8 +362,6 @@ func runTask(args []string) error {
 		return runNew(rest)
 	case "list":
 		return runList(rest)
-	case "status":
-		return runStatus(rest)
 	case "advance":
 		return runAdvance(rest)
 	case "bind":
@@ -446,41 +443,6 @@ func taskArg(fs *flag.FlagSet) (string, error) {
 		return fs.Arg(0), nil
 	}
 	return "", nil
-}
-
-func runStatus(args []string) error {
-	fs := cmdFlagSet("task status", "usage: bonsai task status [task]")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	arg, err := taskArg(fs)
-	if err != nil {
-		return err
-	}
-	s, err := openStore()
-	if err != nil {
-		return err
-	}
-	name, err := s.Resolve(arg)
-	if err != nil {
-		return err
-	}
-	t, err := s.Load(name)
-	if err != nil {
-		return err
-	}
-	fmt.Printf("Status: %s\n", t.Status)
-	fmt.Printf("Title: %s\n", t.Title)
-	if t.Base != "" {
-		fmt.Printf("Base: %s\n", t.Base)
-		if t.Branch != "" {
-			fmt.Printf("Branch: %s\n", t.Branch)
-		}
-	}
-	if t.Worktree != "" {
-		fmt.Printf("Worktree: %s\n", t.Worktree)
-	}
-	return nil
 }
 
 // runAdvance moves a task to its next status. --worktree names the linked
