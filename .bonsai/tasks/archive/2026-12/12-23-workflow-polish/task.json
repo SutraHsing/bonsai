@@ -1,0 +1,8 @@
+{
+  "status": "finished",
+  "title": "Rename workflow heading, remove task status, and sync AGENTS.md, hook, and bonsai-start",
+  "base": "9cc230e349469edf5e9b3cc2b9efb1919c3e6e44",
+  "branch": "workflow-polish",
+  "worktree": "../bonsai-worktrees/12-23-workflow-polish",
+  "finishedAt": "2026-12-24T18:32:06+08:00"
+}
