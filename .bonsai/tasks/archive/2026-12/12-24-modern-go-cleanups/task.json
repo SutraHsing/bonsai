@@ -1,0 +1,8 @@
+{
+  "status": "finished",
+  "title": "Apply use-modern-go guideline cleanups across Bonsai's Go code",
+  "base": "54560c6a4593409818a3845dc1b92c2f7cddf3af",
+  "branch": "modern-go-cleanups",
+  "worktree": "../bonsai-worktrees/12-24-modern-go-cleanups",
+  "finishedAt": "2026-12-24T23:58:08+08:00"
+}
