@@ -1,0 +1,8 @@
+{
+  "status": "finished",
+  "title": "Polish README install, add npm package README, and add human release highlights",
+  "base": "d52fb507d2aed088e5d0f3d462043db0b4ffca2f",
+  "branch": "release-docs",
+  "worktree": "../bonsai-worktrees/12-24-release-docs",
+  "finishedAt": "2026-12-24T10:12:18+08:00"
+}
