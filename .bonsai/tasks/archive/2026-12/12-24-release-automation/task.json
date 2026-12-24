@@ -1,0 +1,8 @@
+{
+  "status": "finished",
+  "title": "Automate Bonsai releases with a Go tool and a release skill",
+  "base": "edb1d1233a06401fb4c8c3c266577bfb614d392b",
+  "branch": "release-automation",
+  "worktree": "../bonsai-worktrees/12-24-release-automation",
+  "finishedAt": "2026-12-24T20:11:31+08:00"
+}
