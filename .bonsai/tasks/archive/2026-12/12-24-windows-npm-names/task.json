@@ -1,0 +1,8 @@
+{
+  "status": "finished",
+  "title": "Publish Windows npm packages as bonsai-do-windows-* and release v0.1.1",
+  "base": "54560c6a4593409818a3845dc1b92c2f7cddf3af",
+  "branch": "windows-npm-names",
+  "worktree": "../bonsai-worktrees/12-24-windows-npm-names",
+  "finishedAt": "2026-12-24T09:23:02+08:00"
+}
