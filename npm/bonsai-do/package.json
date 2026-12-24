@@ -19,7 +19,7 @@
     "bonsai-do-darwin-x64": "0.0.0",
     "bonsai-do-linux-arm64": "0.0.0",
     "bonsai-do-linux-x64": "0.0.0",
-    "bonsai-do-win32-arm64": "0.0.0",
-    "bonsai-do-win32-x64": "0.0.0"
+    "bonsai-do-windows-arm64": "0.0.0",
+    "bonsai-do-windows-x64": "0.0.0"
   }
 }

@@ -24,8 +24,8 @@ const TARGETS = [
   { platform: "darwin-x64", goos: "darwin", goarch: "amd64" },
   { platform: "linux-arm64", goos: "linux", goarch: "arm64" },
   { platform: "linux-x64", goos: "linux", goarch: "amd64" },
-  { platform: "win32-arm64", goos: "windows", goarch: "arm64" },
-  { platform: "win32-x64", goos: "windows", goarch: "amd64" },
+  { platform: "windows-arm64", goos: "windows", goarch: "arm64" },
+  { platform: "windows-x64", goos: "windows", goarch: "amd64" },
 ];
 
 function fail(message) {
@@ -129,7 +129,7 @@ for (const t of TARGETS) {
   pkg.version = version;
   mkdirSync(path.join(dest, "bin"), { recursive: true });
   writePackageJson(dest, pkg);
-  const bin = path.join(dest, "bin", t.platform.startsWith("win32-") ? "bonsai.exe" : "bonsai");
+  const bin = path.join(dest, "bin", t.goos === "windows" ? "bonsai.exe" : "bonsai");
   copyFileSync(artifactPath(binaries.get(`${t.goos}/${t.goarch}`)), bin);
   chmodSync(bin, 0o755);
   copyFileSync(path.join(repoRoot, "LICENSE"), path.join(dest, "LICENSE"));

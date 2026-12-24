@@ -9,12 +9,12 @@ import { fileURLToPath } from "node:url";
 const repoRoot = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url))));
 const script = path.join(repoRoot, "npm", "publish.mjs");
 const targets = [
-  { platform: "darwin-arm64", goos: "darwin", goarch: "arm64", bin: "bonsai" },
-  { platform: "darwin-x64", goos: "darwin", goarch: "amd64", bin: "bonsai" },
-  { platform: "linux-arm64", goos: "linux", goarch: "arm64", bin: "bonsai" },
-  { platform: "linux-x64", goos: "linux", goarch: "amd64", bin: "bonsai" },
-  { platform: "win32-arm64", goos: "windows", goarch: "arm64", bin: "bonsai.exe" },
-  { platform: "win32-x64", goos: "windows", goarch: "amd64", bin: "bonsai.exe" },
+  { platform: "darwin-arm64", goos: "darwin", goarch: "arm64", bin: "bonsai", os: "darwin" },
+  { platform: "darwin-x64", goos: "darwin", goarch: "amd64", bin: "bonsai", os: "darwin" },
+  { platform: "linux-arm64", goos: "linux", goarch: "arm64", bin: "bonsai", os: "linux" },
+  { platform: "linux-x64", goos: "linux", goarch: "amd64", bin: "bonsai", os: "linux" },
+  { platform: "windows-arm64", goos: "windows", goarch: "arm64", bin: "bonsai.exe", os: "win32" },
+  { platform: "windows-x64", goos: "windows", goarch: "amd64", bin: "bonsai.exe", os: "win32" },
 ];
 
 function fixture(t, skip) {
@@ -98,7 +98,7 @@ test("dry run stages seven packages in publish order", (t) => {
     const pkg = JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8"));
     assert.equal(pkg.name, name);
     assert.equal(pkg.version, "1.2.3");
-    assert.deepEqual(pkg.os, [x.platform.split("-")[0]]);
+    assert.deepEqual(pkg.os, [x.os]);
     assert.deepEqual(pkg.cpu, [x.platform.split("-")[1]]);
     const bin = path.join(dir, "bin", x.bin);
     assert.equal(readFileSync(bin, "utf8"), `binary-${x.goos}-${x.goarch}`);
@@ -194,7 +194,7 @@ test("default --out and artifact paths relative to the dist parent", (t) => {
   ]);
   assert.equal(res.status, 0, res.stderr);
   assert.equal(existsSync(path.join(root, "dist", "npm", "bonsai-do", "package.json")), true);
-  assert.equal(existsSync(path.join(root, "dist", "npm", "bonsai-do-win32-x64", "bin", "bonsai.exe")), true);
+  assert.equal(existsSync(path.join(root, "dist", "npm", "bonsai-do-windows-x64", "bin", "bonsai.exe")), true);
 });
 
 test("absolute artifact paths work from any cwd", (t) => {

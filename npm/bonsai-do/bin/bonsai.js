@@ -2,7 +2,8 @@
 const { spawnSync } = require("node:child_process");
 const path = require("node:path");
 
-const pkg = `bonsai-do-${process.platform}-${process.arch}`;
+const plat = process.platform === "win32" ? "windows" : process.platform;
+const pkg = `bonsai-do-${plat}-${process.arch}`;
 let pkgDir;
 try {
   pkgDir = path.dirname(require.resolve(`${pkg}/package.json`));

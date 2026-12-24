@@ -8,7 +8,8 @@ import { fileURLToPath } from "node:url";
 
 const npmDir = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const shimSource = path.join(npmDir, "bonsai-do", "bin", "bonsai.js");
-const platform = `${process.platform}-${process.arch}`;
+const plat = process.platform === "win32" ? "windows" : process.platform;
+const platform = `${plat}-${process.arch}`;
 
 function setup(t) {
   const root = mkdtempSync(path.join(os.tmpdir(), "bonsai-shim-"));
@@ -48,7 +49,15 @@ test("explains how to install from source when the platform package is missing",
   const { shim } = setup(t);
   const res = spawnSync(process.execPath, [shim, "--version"], { encoding: "utf8" });
   assert.equal(res.status, 1);
-  assert.match(res.stderr, new RegExp(`bonsai-do-${process.platform}-${process.arch}`));
+  assert.match(res.stderr, new RegExp(`bonsai-do-${plat}-${process.arch}`));
   assert.match(res.stderr, /go install github\.com\/SutraHsing\/bonsai\/cmd\/bonsai@latest/);
   assert.equal(res.stdout, "");
+});
+
+test("on Windows the shim looks up the windows package name", (t) => {
+  const { shim } = setup(t);
+  const code = `Object.defineProperty(process, "platform", { value: "win32" }); require(${JSON.stringify(shim)});`;
+  const res = spawnSync(process.execPath, ["-e", code], { encoding: "utf8" });
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, new RegExp(`bonsai-do-windows-${process.arch}`));
 });

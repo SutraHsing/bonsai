@@ -1,7 +1,7 @@
 {
-  "name": "bonsai-do-win32-arm64",
+  "name": "bonsai-do-windows-x64",
   "version": "0.0.0",
-  "description": "Bonsai CLI binary for Windows on ARM64",
+  "description": "Bonsai CLI binary for Windows on x86-64",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -11,7 +11,7 @@
     "win32"
   ],
   "cpu": [
-    "arm64"
+    "x64"
   ],
   "files": [
     "bin/",
