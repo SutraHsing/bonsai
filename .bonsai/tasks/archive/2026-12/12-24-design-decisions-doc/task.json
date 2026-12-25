@@ -1,0 +1,8 @@
+{
+  "status": "finished",
+  "title": "Keep the workflow's design reasons and set-aside alternatives in a hand-reviewed doc",
+  "base": "c9be1c521caedba1472516fe0befd819dd1c8492",
+  "branch": "design-decisions-doc",
+  "worktree": "../bonsai-worktrees/12-24-design-decisions-doc",
+  "finishedAt": "2026-12-25T20:09:58+08:00"
+}
