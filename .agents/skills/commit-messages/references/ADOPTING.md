@@ -1,6 +1,6 @@
 # Adopting this standard where history differs
 
-The case: the repository states no rule about commits, and its history is consistent and deliberate but different from this standard — no types, another prefix, another subject style. History alone decides nothing, so the choice belongs to the user, made once and then written down.
+The case: the repository's rules leave these commits open, and its history is consistent and deliberate but different from this standard — no types, another prefix, another subject style. History alone decides nothing, so the choice belongs to the user, made once and then written down.
 
 ## Ask once
 

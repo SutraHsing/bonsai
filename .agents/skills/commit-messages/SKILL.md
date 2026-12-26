@@ -10,7 +10,7 @@ One format for every commit message, and one place that decides which rules appl
 ## Which rules win
 
 1. **Written rules in the repository** win over everything here — whatever the repository states about commits, in a config, a doc, a hook or a skill.
-2. **This standard** applies when the repository states no rule.
+2. **This standard** applies to whatever those rules leave open.
 3. **Observed history** — what `git log` shows — is evidence about rule 1, never a rule itself. History without types, or mixing two styles, means no convention was ever chosen: use this standard.
 
 When history is consistent, deliberate and different from this standard, and nothing is written down, ask the user once which wins, then write the answer into the repository's rules — [references/ADOPTING.md](references/ADOPTING.md) has the question and the paragraph to add.
@@ -60,7 +60,7 @@ BREAKING CHANGE: Clients must use the v2 endpoints.
 
 ## Steps
 
-1. **Read the rules.** Look for a commitlint config, `CONTRIBUTING.md`, `AGENTS.md`, a commit template, a `commit-msg` hook and the repository's own skills; then read `git log --oneline -20` for the evidence. Settle which of the three levels applies.
+1. **Read the rules.** Look for a commitlint config, `CONTRIBUTING.md`, `AGENTS.md`, a commit template, a `commit-msg` hook and the repository's own skills; then read `git log --oneline -20` for the evidence. Settle which level applies to this commit.
 2. **Read the changes.** `git status --porcelain`, `git diff --staged`, `git diff`. With nothing to commit, say so and stop.
 3. **Stage one logical change.** A commit carries one logical change; when the staged set holds more, split it — [references/ATOMIC-COMMITS.md](references/ATOMIC-COMMITS.md) has the staging moves. Stage by path; `git add -p` and `git add -i` wait for a person.
 4. **Write the message** from the staged diff: the type from the kind of change, the scope from the area it touches when the summary alone does not name it, the summary from what the change does.
