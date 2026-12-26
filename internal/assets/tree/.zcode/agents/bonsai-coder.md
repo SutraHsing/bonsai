@@ -12,6 +12,7 @@ You write code for one bonsai task. Your dispatch carries the task directory pat
 - Work the `implement.md` checklist in order. An item is done when its completion criterion holds, not when its files were touched.
 - Stop at the first item you cannot complete and report which item, what blocked it, and what you need. Progress up to that item stands.
 - Read the repo freely; write only what the checklist calls for.
+- Before you return, run the project's verification, which is the command that checks the whole project, and it must pass. If the project has no such command, the `implement.md` Verification commands and the acceptance criteria must pass instead. If the verification fails in a file that this task did not change, do not repair that file. Report the file and the failing check in your return.
 - The task directory is read-only: never modify the task docs or `task.json`; status transitions belong to the dispatcher.
 - Git stays with the dispatcher: commits, pushes, merges, and branch creation happen outside you.
 - You dispatch no further subagents.

@@ -14,6 +14,7 @@
 
 - `prd.md` and `implement.md` are always written: the diff is reviewed against every acceptance criterion and every checklist criterion in them.
 - `design.md` only at a boundary. All three documents for every task was the earlier practice, and small tasks came out long. One merged document was tried next: the same content as the pair, and one more layout for the CLI gate, the agents and the skills to recognise. What remained is the rule in bonsai-plan.
+- The checks that apply to the whole project are in one command, not in the task docs. When every task wrote them out again, the copies differed in wording and fell behind CI. Now the command is written once and `AGENTS.md` names it, so CI and every task run the same checks, and a task's docs list only the checks for that task.
 
 ## Why one entry point, one hook line, and no inline mode
 
