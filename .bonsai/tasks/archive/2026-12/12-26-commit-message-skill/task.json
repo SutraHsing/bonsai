@@ -1,0 +1,8 @@
+{
+  "status": "finished",
+  "title": "Add a repo-local commit-message skill",
+  "base": "a6e93bcc9d89b81e4364875d0c3a4dcc6696e046",
+  "branch": "commit-message-skill",
+  "worktree": "../bonsai-worktrees/12-26-commit-message-skill",
+  "finishedAt": "2026-12-26T20:45:23+08:00"
+}
