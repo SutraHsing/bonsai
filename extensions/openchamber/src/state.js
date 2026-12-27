@@ -56,8 +56,8 @@ export function parseBinding(text) {
   return typeof value.task === "string" ? { task: value.task } : null;
 }
 
-// Parses task.json's text into the fields the panel shows, or null when the
-// file is not a task.json Bonsai could have written: not JSON, not an object,
+// Parses task.json's text into the fields the snapshot carries, or null when
+// the file is not a task.json Bonsai could have written: not JSON, not an object,
 // or a field of another type than its string. Fields may be absent or null
 // (omitempty on a zero value); unknown fields are ignored — both as Go decodes
 // it (internal/task/task.go). statusKnown says whether status is one of

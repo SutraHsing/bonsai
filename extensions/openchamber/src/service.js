@@ -6,8 +6,7 @@
 // OpenChamber starts this process with OPENCHAMBER_SERVICE_PORT,
 // OPENCHAMBER_SERVICE_TOKEN, and OPENCHAMBER_HOST_CALLBACK_URL in the
 // environment, polls /health, and proxies the panel's serviceRequest calls to
-// it, Bearer token attached. The design's HTTP contract is in the task's
-// design.md; the file layout is Bonsai's (internal/task).
+// it, Bearer token attached. The file layout is Bonsai's (internal/task).
 import { timingSafeEqual } from "node:crypto";
 import { readFileSync, readdirSync, statSync, watch } from "node:fs";
 import { createServer } from "node:http";
@@ -53,7 +52,7 @@ const isFile = (file) => stat(file)?.isFile() === true;
 
 // Byte order, as os.ReadDir sorts — not locale order, which would list the
 // tasks differently on every machine.
-const byName = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+const byName = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b));
 
 // The unfinished tasks directly under tasks/, by directory name, as Bonsai's
 // own list reads them (internal/task/store.go, List) — except that a task.json
@@ -311,7 +310,7 @@ function createWatchers(emit) {
         project.watching = true;
         return;
       }
-      if (recursive.error?.code !== "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM") return; // gone meanwhile; the next align tries again
+      if (recursive.error?.code !== "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM") return; // some other failure; the next align tries again
       project.recursive = false;
     }
     for (const dir of fallbackDirs(bonsai)) {

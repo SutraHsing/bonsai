@@ -1,6 +1,6 @@
 // The rail panel: the session's Bonsai task and the project's unfinished ones,
 // read from the extension's service. Read-only — nothing here binds, advances,
-// or writes; the one button besides expand is Copy, for a task doc's path.
+// or writes; the buttons only expand a doc, copy its path, or retry.
 //
 // The host tells the panel which project and session are current, and when the
 // service saw .bonsai change; each is an occasion to fetch /state again. The
@@ -265,18 +265,26 @@ function artifactItem(artifact) {
     null,
     h(
       "div",
-      { class: "artifact-head" },
+      { class: "artifact-meta" },
       h(
-        "button",
-        { class: "toggle", type: "button", "aria-expanded": open ? "true" : "false", onClick: () => toggle(artifact.name) },
-        h("span", { class: "caret" }, open ? "▾" : "▸"),
-        h("span", { class: "name" }, artifact.name),
+        "div",
+        { class: "artifact-head" },
+        h(
+          "button",
+          { class: "toggle", type: "button", "aria-expanded": open ? "true" : "false", onClick: () => toggle(artifact.name) },
+          h("span", { class: "caret" }, open ? "▾" : "▸"),
+          h("span", { class: "name" }, artifact.name),
+        ),
       ),
-      h("span", { class: "path" }, artifact.path),
       h(
-        "button",
-        { class: copied?.path === artifact.path ? "small copied" : "small", type: "button", onClick: () => copy(artifact.path) },
-        copied?.path === artifact.path ? copied.label : "Copy",
+        "div",
+        { class: "artifact-path" },
+        h("span", { class: "path" }, artifact.path),
+        h(
+          "button",
+          { class: copied?.path === artifact.path ? "small copied" : "small", type: "button", onClick: () => copy(artifact.path) },
+          copied?.path === artifact.path ? copied.label : "Copy",
+        ),
       ),
     ),
   );

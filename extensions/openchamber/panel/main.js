@@ -1794,18 +1794,26 @@
       null,
       h(
         "div",
-        { class: "artifact-head" },
+        { class: "artifact-meta" },
         h(
-          "button",
-          { class: "toggle", type: "button", "aria-expanded": open ? "true" : "false", onClick: () => toggle(artifact.name) },
-          h("span", { class: "caret" }, open ? "\u25BE" : "\u25B8"),
-          h("span", { class: "name" }, artifact.name)
+          "div",
+          { class: "artifact-head" },
+          h(
+            "button",
+            { class: "toggle", type: "button", "aria-expanded": open ? "true" : "false", onClick: () => toggle(artifact.name) },
+            h("span", { class: "caret" }, open ? "\u25BE" : "\u25B8"),
+            h("span", { class: "name" }, artifact.name)
+          )
         ),
-        h("span", { class: "path" }, artifact.path),
         h(
-          "button",
-          { class: copied?.path === artifact.path ? "small copied" : "small", type: "button", onClick: () => copy(artifact.path) },
-          copied?.path === artifact.path ? copied.label : "Copy"
+          "div",
+          { class: "artifact-path" },
+          h("span", { class: "path" }, artifact.path),
+          h(
+            "button",
+            { class: copied?.path === artifact.path ? "small copied" : "small", type: "button", onClick: () => copy(artifact.path) },
+            copied?.path === artifact.path ? copied.label : "Copy"
+          )
         )
       )
     );

@@ -297,7 +297,7 @@ function stat(file) {
 }
 var isDirectory = (file) => stat(file)?.isDirectory() === true;
 var isFile = (file) => stat(file)?.isFile() === true;
-var byName = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+var byName = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b));
 function listTasks(tasksDir, boundDir) {
   let entries;
   try {
