@@ -17,6 +17,9 @@ const targets = [
   { platform: "windows-x64", goos: "windows", goarch: "amd64", bin: "bonsai.exe", os: "win32" },
 ];
 
+// Windows has no executable bit: statSync never reports one, and chmodSync only toggles read-only.
+const isExecutable = (p) => process.platform === "win32" || Boolean(statSync(p).mode & 0o111);
+
 function fixture(t, skip) {
   const root = mkdtempSync(path.join(os.tmpdir(), "bonsai-publish-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -90,7 +93,7 @@ test("dry run stages seven packages in publish order", (t) => {
     entry.optionalDependencies,
     Object.fromEntries(targets.map((x) => [`bonsai-do-${x.platform}`, "1.2.3"])),
   );
-  assert.ok(statSync(path.join(entryDir, "bin", "bonsai.js")).mode & 0o111);
+  assert.ok(isExecutable(path.join(entryDir, "bin", "bonsai.js")), "bin/bonsai.js is executable");
   assert.equal(
     readFileSync(path.join(entryDir, "README.md"), "utf8"),
     readFileSync(path.join(repoRoot, "npm", "bonsai-do", "README.md"), "utf8"),
@@ -106,7 +109,7 @@ test("dry run stages seven packages in publish order", (t) => {
     assert.deepEqual(pkg.cpu, [x.platform.split("-")[1]]);
     const bin = path.join(dir, "bin", x.bin);
     assert.equal(readFileSync(bin, "utf8"), `binary-${x.goos}-${x.goarch}`);
-    assert.ok(statSync(bin).mode & 0o111);
+    assert.ok(isExecutable(bin), `${name}: binary is executable`);
   }
 
   for (const dir of [entryDir, ...targets.map((x) => path.join(out, `bonsai-do-${x.platform}`))]) {
