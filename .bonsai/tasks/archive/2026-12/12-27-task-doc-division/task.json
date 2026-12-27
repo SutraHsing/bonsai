@@ -1,0 +1,8 @@
+{
+  "status": "finished",
+  "title": "Re-divide the three task documents and allow a PRD-only tier",
+  "base": "0c92e148695825e3dd6402b1809fd977fa1655cd",
+  "branch": "task-doc-division",
+  "worktree": "../bonsai-worktrees/12-27-task-doc-division",
+  "finishedAt": "2026-12-27T15:00:42+08:00"
+}
