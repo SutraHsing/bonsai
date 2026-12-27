@@ -22,7 +22,7 @@ fi
 echo "== openchamber extension tests =="
 # The three files are named one by one: a glob with no match would let
 # node --test pass with nothing run. They need only node and the committed
-# service/main.js, not node_modules.
+# files, not node_modules.
 if command -v node >/dev/null 2>&1; then
   if node --test extensions/openchamber/test/state.test.mjs extensions/openchamber/test/service.test.mjs extensions/openchamber/test/manifest.test.mjs; then echo "verify.sh: openchamber extension tests ok"; else ext=FAIL; echo "verify.sh: openchamber extension tests FAIL"; fi
 else
