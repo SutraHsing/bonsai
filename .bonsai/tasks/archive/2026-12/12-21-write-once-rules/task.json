@@ -1,0 +1,7 @@
+{
+  "status": "finished",
+  "title": "Split bonsai-plan step 3 into separate rules so each check is written once",
+  "base": "679aeae2591ece86990fa25ef7563c36f5c137cb",
+  "branch": "main",
+  "finishedAt": "2026-12-27T15:09:35+08:00"
+}
