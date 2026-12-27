@@ -17,7 +17,7 @@ const root = document.getElementById("root");
 const context = { directory: "", sessionID: "" };
 let snapshot = null; // the last /state answer
 let failure = null; // why there is none: a string to show
-let expanded = null; // the task doc whose preview is open, by name
+let expandedName = null;
 // The open preview's content: idle (nothing open), loading, ready, reloading
 // (showing the last content while reading again), or error.
 const preview = { status: "idle", sequence: 0, content: "", note: "" };
@@ -128,16 +128,16 @@ function refresh() {
 // gone closes it.
 function settlePreview() {
   const artifacts = snapshot?.task?.artifacts ?? [];
-  if (expanded !== null && !artifacts.some((artifact) => artifact.name === expanded)) {
-    expanded = null;
+  if (expandedName !== null && !artifacts.some((artifact) => artifact.name === expandedName)) {
+    expandedName = null;
   }
-  if (expanded === null) {
+  if (expandedName === null) {
     preview.sequence++;
     preview.status = "idle";
     return;
   }
   const task = snapshot.task.dir;
-  const name = expanded;
+  const name = expandedName;
   const mine = ++preview.sequence;
   const reloading = preview.status === "ready" || preview.status === "reloading";
   preview.status = reloading ? "reloading" : "loading";
@@ -173,14 +173,14 @@ function setContext(directory, sessionID) {
   sequence++; // an answer on its way belongs to the old context
   snapshot = null;
   failure = null;
-  expanded = null;
+  expandedName = null;
   settlePreview();
   if (inFlight) pending = true;
   else refresh();
 }
 
 function toggle(name) {
-  expanded = expanded === name ? null : name;
+  expandedName = expandedName === name ? null : name;
   settlePreview();
   render();
 }
@@ -259,7 +259,7 @@ function location(task) {
 }
 
 function artifactItem(artifact) {
-  const open = expanded === artifact.name;
+  const open = expandedName === artifact.name;
   const item = h(
     "li",
     null,

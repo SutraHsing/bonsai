@@ -24,9 +24,10 @@ archives, or writes.
 
 Two built pieces, both produced from `src/` by `npm run build`:
 
-- `panel/main.js` — the page the host loads in the rail (`panel/index.html`).
-  It asks the host which project and session are current and shows the state.
-  The page is a sandboxed frame: it cannot read the disk.
+- `panel/main.js` — the script of the panel page (`panel/index.html`) that the
+  host shows in the rail. It asks the host which project and session are
+  current and shows the state. The page is a sandboxed frame: it cannot read
+  the disk.
 - `service/main.js` — a small Node process the host starts and keeps running
   (`service.keepRunning: true`). It answers the panel's requests over loopback
   — `/state` and `/artifact` — by reading `.bonsai/tasks/*/task.json` and

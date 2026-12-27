@@ -1598,7 +1598,7 @@
   var context = { directory: "", sessionID: "" };
   var snapshot = null;
   var failure = null;
-  var expanded = null;
+  var expandedName = null;
   var preview = { status: "idle", sequence: 0, content: "", note: "" };
   var copied = null;
   var copiedTimer = null;
@@ -1679,16 +1679,16 @@
   }
   function settlePreview() {
     const artifacts = snapshot?.task?.artifacts ?? [];
-    if (expanded !== null && !artifacts.some((artifact) => artifact.name === expanded)) {
-      expanded = null;
+    if (expandedName !== null && !artifacts.some((artifact) => artifact.name === expandedName)) {
+      expandedName = null;
     }
-    if (expanded === null) {
+    if (expandedName === null) {
       preview.sequence++;
       preview.status = "idle";
       return;
     }
     const task = snapshot.task.dir;
-    const name = expanded;
+    const name = expandedName;
     const mine = ++preview.sequence;
     const reloading = preview.status === "ready" || preview.status === "reloading";
     preview.status = reloading ? "reloading" : "loading";
@@ -1716,13 +1716,13 @@
     sequence++;
     snapshot = null;
     failure = null;
-    expanded = null;
+    expandedName = null;
     settlePreview();
     if (inFlight) pending = true;
     else refresh();
   }
   function toggle(name) {
-    expanded = expanded === name ? null : name;
+    expandedName = expandedName === name ? null : name;
     settlePreview();
     render();
   }
@@ -1788,7 +1788,7 @@
     );
   }
   function artifactItem(artifact) {
-    const open = expanded === artifact.name;
+    const open = expandedName === artifact.name;
     const item = h(
       "li",
       null,

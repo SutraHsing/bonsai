@@ -177,8 +177,8 @@ function fallbackDirs(bonsai) {
 // OpenChamber is gone, and that is swallowed here — a panel that cannot be
 // told still gets the truth from its next /state.
 function createWatchers(emit) {
-  const projects = new Map(); // directory → { root, inner, watching, recursive, used }
-  const timers = new Map(); // directory → Timeout of the emit waiting out the debounce
+  const projects = new Map();
+  const timers = new Map();
   let clock = 0; // last-used stamp, monotonic: which project to drop when full
 
   // Stops the project's inner watchers and marks it unwatched, so that the
@@ -317,7 +317,7 @@ function createWatchers(emit) {
       const watcher = start(directory, dir, { recursive: false }, () => onInner(directory, true)).watcher;
       if (watcher !== null) project.inner.push(watcher);
     }
-    project.watching = true;
+    project.watching = project.inner.length > 0;
   }
 
   return { align };

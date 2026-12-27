@@ -147,7 +147,7 @@ export function listArtifacts(dir, exists) {
   return ARTIFACT_NAMES.filter((name) => exists(name)).map((name) => ({ name, path: artifactPath(dir, name) }));
 }
 
-// The short form of a base commit, as git prints it.
+// The short SHA the panel shows for base: seven characters.
 export function shortBase(base) {
   return typeof base === "string" ? base.slice(0, 7) : "";
 }

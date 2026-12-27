@@ -486,7 +486,7 @@ function createWatchers(emit) {
       const watcher = start(directory, dir, { recursive: false }, () => onInner(directory, true)).watcher;
       if (watcher !== null) project.inner.push(watcher);
     }
-    project.watching = true;
+    project.watching = project.inner.length > 0;
   }
   return { align };
 }
