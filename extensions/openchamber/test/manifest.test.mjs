@@ -56,12 +56,12 @@ test("manifest: nothing beyond the panel and the service is declared", () => {
   assert.equal(pkg.type, "module");
 });
 
-test("lockfile: pins the SDK and esbuild the manifest's build was made with", () => {
+test("lockfile: pins the SDK, esbuild, and markdown-it the manifest's build was made with", () => {
   const lock = JSON.parse(read("package-lock.json"));
-  assert.equal(lock.packages["node_modules/@openchamber/sdk"].version, pkg.devDependencies["@openchamber/sdk"]);
-  assert.equal(lock.packages["node_modules/esbuild"].version, pkg.devDependencies.esbuild);
-  assert.match(pkg.devDependencies["@openchamber/sdk"], /^\d+\.\d+\.\d+$/, "an exact version");
-  assert.match(pkg.devDependencies.esbuild, /^\d+\.\d+\.\d+$/, "an exact version");
+  for (const name of ["@openchamber/sdk", "esbuild", "markdown-it"]) {
+    assert.equal(lock.packages[`node_modules/${name}`].version, pkg.devDependencies[name], name);
+    assert.match(pkg.devDependencies[name], /^\d+\.\d+\.\d+$/, `${name}: an exact version`);
+  }
 });
 
 test("panel/index.html: a root node, with main.js loaded after it", () => {

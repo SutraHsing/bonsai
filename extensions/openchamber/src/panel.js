@@ -5,13 +5,17 @@
 // The host tells the panel which project and session are current, and when the
 // service saw .bonsai change; each is an occasion to fetch /state again. The
 // first snapshot comes on open, so the panel never shows a state it was not
-// given. Text goes in as text, never as markup: titles and paths are whatever
-// task.json says.
+// given. Titles and paths go in as text, never as markup, since they are
+// whatever task.json says; task docs render as Markdown with raw HTML escaped.
 import { connectHost } from "@openchamber/sdk";
+import MarkdownIt from "markdown-it";
 import * as state from "./state.js";
 
 const host = connectHost();
 const root = document.getElementById("root");
+// Raw HTML in a task doc stays escaped text, never markup: these files are
+// repository text, and the panel is read-only.
+const markdown = new MarkdownIt({ html: false });
 
 // Which project and session the panel is showing; "" when the host has none.
 const context = { directory: "", sessionID: "" };
@@ -42,7 +46,6 @@ const TOKENS = {
   primaryForeground: "--primary-fg",
   font: "--font",
   fontSize: "--font-size",
-  mono: "--mono",
   radius: "--radius",
 };
 
@@ -245,14 +248,33 @@ function track(status) {
   );
 }
 
-function location(task) {
+function location(task, directory) {
+  const worktreePath = state.resolveWorktreePath(directory, task.worktree);
+  const worktreeCopied = copied?.path === worktreePath;
   return h(
     "dl",
     null,
     h("dt", null, "branch"),
     h("dd", null, task.branch || "—"),
     h("dt", null, "worktree"),
-    h("dd", { title: task.worktree ? undefined : "The code is in the main checkout" }, task.worktree || "main checkout"),
+    h(
+      "dd",
+      { title: task.worktree ? undefined : "The code is in the main checkout" },
+      h(
+        "div",
+        { class: "worktree-row" },
+        h("span", { class: "value" }, task.worktree || "main checkout"),
+        h(
+          "button",
+          {
+            class: worktreeCopied ? "small copied" : "small",
+            type: "button",
+            onClick: () => copy(worktreePath),
+          },
+          worktreeCopied ? copied.label : "Copy",
+        ),
+      ),
+    ),
     h("dt", null, "base"),
     h("dd", { title: task.base || undefined }, task.base ? state.shortBase(task.base) : "—"),
   );
@@ -273,7 +295,7 @@ function artifactItem(artifact) {
           "button",
           { class: "toggle", type: "button", "aria-expanded": open ? "true" : "false", onClick: () => toggle(artifact.name) },
           h("span", { class: "caret" }, open ? "▾" : "▸"),
-          h("span", { class: "name" }, artifact.name),
+          artifact.name,
         ),
       ),
       h(
@@ -289,13 +311,22 @@ function artifactItem(artifact) {
     ),
   );
   if (open) {
-    if (preview.status === "ready" || preview.status === "reloading") item.appendChild(h("pre", null, preview.content));
+    if (preview.status === "ready" || preview.status === "reloading") item.appendChild(markdownPreview(preview.content));
     else item.appendChild(h("p", { class: "note" }, preview.status === "loading" ? "Loading…" : preview.status === "error" ? preview.note : ""));
   }
   return item;
 }
 
-function taskView(task) {
+// A task doc rendered as Markdown; markdown-it escapes raw HTML and leaves
+// unsafe link schemes as text before anything reaches the DOM.
+function markdownPreview(content) {
+  const element = document.createElement("div");
+  element.className = "markdown";
+  element.innerHTML = markdown.render(content);
+  return element;
+}
+
+function taskView(task, directory) {
   return h(
     "section",
     null,
@@ -303,7 +334,7 @@ function taskView(task) {
     h("p", { class: "title" }, task.title || task.dir),
     task.statusKnown ? track(task.status) : null,
     h("h2", null, "Location"),
-    location(task),
+    location(task, directory),
     h("h2", null, "Task docs"),
     task.artifacts.length > 0
       ? h("ul", { class: "artifacts" }, task.artifacts.map(artifactItem))
@@ -321,7 +352,12 @@ function tasksView(tasks) {
           "ul",
           { class: "tasks" },
           tasks.map((task) =>
-            h("li", { class: task.bound ? "bound" : null }, h("span", { class: "dir" }, task.dir), h("span", { class: "status" }, task.status || "—"), h("span", { class: "title" }, task.title || "")),
+            h(
+              "li",
+              { class: task.bound ? "bound" : null },
+              h("div", { class: "task-head" }, h("span", { class: "dir" }, task.dir), h("span", { class: "status" }, task.status || "—")),
+              h("span", { class: "title" }, task.title || ""),
+            ),
           ),
         )
       : h("p", { class: "note" }, "No unfinished tasks."),
@@ -350,7 +386,7 @@ function view() {
   return h(
     "section",
     null,
-    snapshot.task ? taskView(snapshot.task) : unboundView(),
+    snapshot.task ? taskView(snapshot.task, snapshot.directory) : unboundView(),
     tasksView(snapshot.tasks),
   );
 }
@@ -377,6 +413,23 @@ host.onDirectory((directory) => setContext(directory ?? ""));
 host.onSession((session) => setContext(undefined, session?.id ?? ""));
 host.onServiceEvent((event) => {
   if (event.topic === "bonsai/changed" && event.data?.directory === context.directory) refresh();
+});
+
+// Markdown links never navigate the frame; only http(s) URLs are handed to
+// the host to open.
+root.addEventListener("click", (event) => {
+  const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+  if (link === null) return;
+  event.preventDefault();
+  let url;
+  try {
+    url = new URL(link.getAttribute("href"));
+  } catch {
+    return;
+  }
+  if (url.protocol === "http:" || url.protocol === "https:") {
+    host.openUrl(url.href).catch(() => {});
+  }
 });
 
 render();

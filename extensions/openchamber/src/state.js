@@ -151,3 +151,53 @@ export function listArtifacts(dir, exists) {
 export function shortBase(base) {
   return typeof base === "string" ? base.slice(0, 7) : "";
 }
+
+// Whether path is already absolute in either separator style: a POSIX slash, a
+// Windows drive letter, or a UNC share. An absolute worktree is used as given.
+function isAbsolutePath(value) {
+  return value.startsWith("/") || value.startsWith("\\\\") || /^[A-Za-z]:[\\/]/.test(value);
+}
+
+// The absolute worktree path the panel copies: an absolute worktree stays as
+// it is; a relative one, recorded slash-separated by Bonsai, is resolved
+// against the project root and normalized; an empty one is the project root
+// itself, where the main checkout lives.
+export function resolveWorktreePath(directory, worktree) {
+  const root = typeof directory === "string" ? directory : "";
+  const value = typeof worktree === "string" ? worktree : "";
+  if (value === "") return root;
+  if (isAbsolutePath(value)) return value;
+  if (root === "") return value;
+
+  const windows = /^([A-Za-z]:[\\/]|\\\\)/.test(root);
+  const slash = (path) => (windows ? path.replaceAll("\\", "/") : path);
+  const combined = `${slash(root)}/${slash(value)}`;
+  let prefix = "";
+  let rest = combined;
+  if (windows) {
+    const drive = /^[A-Za-z]:\//.exec(combined);
+    const unc = /^\/\/([^/]+)\/([^/]+)\/?/.exec(combined);
+    if (drive) {
+      prefix = drive[0];
+      rest = combined.slice(drive[0].length);
+    } else if (unc) {
+      prefix = unc[0];
+      rest = combined.slice(unc[0].length);
+    }
+  } else if (combined.startsWith("/")) {
+    prefix = "/";
+    rest = combined.slice(1);
+  }
+
+  const segments = [];
+  for (const segment of rest.split("/")) {
+    if (segment === "" || segment === ".") continue;
+    if (segment === "..") {
+      if (segments.length > 0) segments.pop();
+      continue;
+    }
+    segments.push(segment);
+  }
+  const separator = windows && root.includes("\\") ? "\\" : "/";
+  return (prefix + segments.join("/")).replaceAll("/", separator);
+}

@@ -11,6 +11,7 @@ import {
   parseTask,
   plainTaskDir,
   resolveBinding,
+  resolveWorktreePath,
   shortBase,
   stageTrack,
   validSessionID,
@@ -232,4 +233,16 @@ test("shortBase: the first seven characters", () => {
   assert.equal(shortBase("abc"), "abc");
   assert.equal(shortBase(""), "");
   assert.equal(shortBase(undefined), "");
+});
+
+test("resolveWorktreePath: absolute as given, relative normalized from the root, empty is the root", () => {
+  assert.equal(resolveWorktreePath("/abs/project", "/abs/wt"), "/abs/wt");
+  assert.equal(resolveWorktreePath("/abs/project", "/abs/../wt"), "/abs/../wt");
+  assert.equal(resolveWorktreePath("/abs/project", "../bonsai-worktrees/12-27-demo"), "/abs/bonsai-worktrees/12-27-demo");
+  assert.equal(resolveWorktreePath("/abs/project/", "./wt"), "/abs/project/wt");
+  assert.equal(resolveWorktreePath("/abs/project", "a/../../wt"), "/abs/wt");
+  assert.equal(resolveWorktreePath("/abs/project", "../../../wt"), "/wt");
+  assert.equal(resolveWorktreePath("/abs/project", ""), "/abs/project");
+  assert.equal(resolveWorktreePath("C:\\project", "../wt"), "C:\\wt");
+  assert.equal(resolveWorktreePath("C:\\project", "C:\\elsewhere"), "C:\\elsewhere");
 });

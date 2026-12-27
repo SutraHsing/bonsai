@@ -16,8 +16,7 @@
         --primary: #2f6fed;
         --primary-fg: #ffffff;
         --font: system-ui, -apple-system, "Segoe UI", sans-serif;
-        --font-size: 13px;
-        --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+        --font-size: 12px;
         --radius: 6px;
       }
       html,
@@ -32,18 +31,17 @@
       }
       h2 {
         margin: 16px 0 6px;
-        font-size: 0.85em;
+        font-size: 0.95em;
         font-weight: 600;
-        letter-spacing: 0.02em;
-        text-transform: uppercase;
         color: var(--muted);
       }
       .dir {
-        font-family: var(--mono);
         font-size: 0.95em;
       }
       .title {
         margin: 2px 0 0;
+        font-size: 0.85em;
+        color: var(--muted);
       }
       .badge {
         display: inline-block;
@@ -121,9 +119,22 @@
       }
       dd {
         margin: 0;
-        font-family: var(--mono);
-        font-size: 0.92em;
+        font-size: 0.9em;
         overflow-wrap: anywhere;
+      }
+      .worktree-row {
+        display: flex;
+        align-items: baseline;
+        gap: 6px;
+      }
+      .worktree-row .value {
+        flex: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      .worktree-row .small {
+        flex: none;
+        font-size: 0.95em;
       }
       .artifacts {
         list-style: none;
@@ -162,10 +173,6 @@
         text-align: left;
         cursor: pointer;
       }
-      .toggle .name {
-        font-family: var(--mono);
-        font-weight: 600;
-      }
       .toggle .caret {
         display: inline-block;
         width: 1.1em;
@@ -174,8 +181,7 @@
       .path {
         flex: 1;
         min-width: 0;
-        font-family: var(--mono);
-        font-size: 0.8em;
+        font-size: 0.85em;
         color: var(--muted);
         overflow-wrap: anywhere;
       }
@@ -196,14 +202,116 @@
         color: var(--primary);
         border-color: var(--primary);
       }
-      pre {
-        margin: 0;
+      code {
+        font: inherit;
+      }
+      .markdown {
         padding: 8px 10px;
         border-top: 1px solid var(--border);
         background: var(--hover);
-        font: 0.85em / 1.5 var(--mono);
-        white-space: pre-wrap;
+        line-height: 1.5;
         overflow-wrap: anywhere;
+      }
+      .markdown > :first-child {
+        margin-top: 0;
+      }
+      .markdown > :last-child {
+        margin-bottom: 0;
+      }
+      .markdown p,
+      .markdown ul,
+      .markdown ol,
+      .markdown blockquote,
+      .markdown pre,
+      .markdown table {
+        margin: 0 0 6px;
+      }
+      .markdown h1,
+      .markdown h2,
+      .markdown h3,
+      .markdown h4,
+      .markdown h5,
+      .markdown h6 {
+        margin: 10px 0 4px;
+        color: var(--fg);
+        font-weight: 600;
+        line-height: 1.3;
+      }
+      .markdown h1 {
+        font-size: 1.2em;
+      }
+      .markdown h2 {
+        font-size: 1.1em;
+      }
+      .markdown h3 {
+        font-size: 1em;
+      }
+      .markdown h4,
+      .markdown h5,
+      .markdown h6 {
+        font-size: 0.95em;
+      }
+      .markdown ul,
+      .markdown ol {
+        padding-left: 18px;
+      }
+      .markdown li + li {
+        margin-top: 1px;
+      }
+      .markdown blockquote {
+        padding-left: 10px;
+        border-left: 2px solid var(--border);
+        color: var(--muted);
+      }
+      .markdown blockquote > :last-child {
+        margin-bottom: 0;
+      }
+      .markdown a {
+        color: var(--primary);
+        text-decoration: underline;
+        cursor: pointer;
+      }
+      .markdown code {
+        padding: 0 3px;
+        border-radius: 3px;
+        background: var(--bg);
+        font: inherit;
+        font-size: 0.95em;
+      }
+      .markdown pre {
+        padding: 6px 8px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: var(--bg);
+        font: inherit;
+        white-space: pre-wrap;
+      }
+      .markdown pre code {
+        padding: 0;
+        background: none;
+        font-size: inherit;
+      }
+      .markdown table {
+        max-width: 100%;
+        border-collapse: collapse;
+        font-size: 0.95em;
+      }
+      .markdown th,
+      .markdown td {
+        padding: 2px 6px;
+        border: 1px solid var(--border);
+        text-align: left;
+      }
+      .markdown th {
+        font-weight: 600;
+      }
+      .markdown img {
+        max-width: 100%;
+      }
+      .markdown hr {
+        margin: 8px 0;
+        border: 0;
+        border-top: 1px solid var(--border);
       }
       .note {
         margin: 0;
@@ -217,11 +325,7 @@
         border-radius: var(--radius);
       }
       .tasks li {
-        display: grid;
-        grid-template-columns: auto auto 1fr;
-        gap: 8px;
         padding: 6px 8px;
-        align-items: baseline;
       }
       .tasks li + li {
         border-top: 1px solid var(--border);
@@ -230,13 +334,26 @@
         background: var(--hover);
         box-shadow: inset 3px 0 0 var(--primary);
       }
-      .tasks .dir,
-      .tasks .status {
-        font-family: var(--mono);
-        font-size: 0.85em;
+      .tasks .task-head {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+      }
+      .tasks .dir {
+        font-size: 0.95em;
       }
       .tasks .status {
+        padding: 0 6px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
         color: var(--muted);
+        font-size: 0.75em;
+      }
+      .tasks .title {
+        display: block;
+        margin-top: 1px;
+        color: var(--muted);
+        font-size: 0.85em;
       }
       .error {
         padding: 10px 12px;
@@ -246,10 +363,6 @@
       }
       .error p {
         margin: 0 0 8px;
-      }
-      code {
-        font-family: var(--mono);
-        font-size: 0.92em;
       }
     </style>
   </head>
