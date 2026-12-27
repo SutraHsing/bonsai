@@ -69,7 +69,7 @@ Two forms carry a decision or a deferral from task to task.
 
 ## Writing a comment
 
-Verify the claim against the code before you write it. A note that cannot be verified stays out. Write the comment in the same edit as the declaration it describes. The one who writes the code writes its comments. A review checks them afterwards, and it is the backstop, not the way comments come to exist. When a constant, a name or a neighbouring function changes and a comment stops being true, rewrite the comment so that it points at the name.
+Verify the claim against the code before you write it. A note that cannot be verified stays out. Write the comment in the same edit as the declaration it describes. The one who writes the code writes its comments. A review checks them afterwards, and it is the backstop, not the way comments come to exist. When a constant, a name or a neighbouring function changes and a comment stops being true, rewrite the comment so that it points at the name, not the value.
 
 ## Auditing a change
 
