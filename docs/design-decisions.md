@@ -24,6 +24,13 @@
 - A task can be planned with `prd.md` alone. It qualifies when the order of its steps is not a constraint, undoing it is reverting the commit, nothing in it is worth its own record, and the project's verification already covers its checks. The acceptance criteria are then the whole contract, and the coder works from them.
 - The checks that apply to the whole project are in one command, not in the task docs. When every task wrote them out again, the copies differed in wording and fell behind CI. Now the command is written once and `AGENTS.md` names it, so CI and every task run the same checks, and a task's docs list only the checks for that task.
 
+## Where a reason lives
+
+- The codebase is the source of truth. A comment is kept in step with the code by hand, so it can drift from what it describes. Code that explains itself is therefore preferred over a comment that explains it: before such a comment is written, the code is changed, by a name, a type or a move, until it says the thing itself.
+- What the code cannot show is the reason: why it is this way, what was set aside, a constraint or a dependency that lives elsewhere. That is written beside the code it governs, in the same edit, and only when a reader without the task's context would otherwise be misled.
+- The reasons behind a task are in its task docs and stay there when it is archived. The project's documents do not follow individual tasks; they change when the design or the architecture changes, and a task touches them when its change makes a statement in them false.
+- The reviewer reads the task docs together with the diff, so it is the one that checks the three places above. It writes a reason only where the task docs state it and the code cannot show it; a question the docs leave open it reports, because it did not take part in the discussion.
+
 ## Why one entry point and one hook line
 
 - One entry point rather than a command per phase. The status routes, so the user has nothing to remember about phases:

@@ -9,6 +9,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/SutraHsing/bonsai/internal/assets"
 )
 
 // captureStdout runs f with os.Stdout piped and returns what it printed.
@@ -269,8 +271,12 @@ func TestRunInitPlatformFlags(t *testing.T) {
 		if want := []string{"claude", "opencode", "codex", "zcode", "mcode"}; !reflect.DeepEqual(m.Platforms, want) {
 			t.Errorf("manifest platforms = %v, want %v", m.Platforms, want)
 		}
-		if len(m.Files) != 26 {
-			t.Errorf("manifest lists %d files, want 26", len(m.Files))
+		embedded, err := assets.Manifest()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(m.Files) != len(embedded) {
+			t.Errorf("manifest lists %d files, want the %d embedded ones", len(m.Files), len(embedded))
 		}
 		if !pathExists(t, dir, "CLAUDE.md") || !pathExists(t, dir, ".zcode/agents/bonsai-coder.md") {
 			t.Error("all should install CLAUDE.md and the zcode files")

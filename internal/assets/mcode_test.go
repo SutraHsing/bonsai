@@ -223,9 +223,12 @@ func TestInitMCodeAgents(t *testing.T) {
 	if got := filePaths(res.Files); !reflect.DeepEqual(got, filePaths(m.Files)) {
 		t.Errorf("res.Files = %v, want the manifest files %v", got, filePaths(m.Files))
 	}
-	// 8 shared skills + 3 MCode agents + 2 license notices.
-	if want := 8 + len(mcodeAgentNames) + 2; len(m.Files) != want {
-		t.Errorf("manifest lists %d files, want %d", len(m.Files), want)
+	embedded, err := Manifest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := len(FilterFiles(embedded, []Platform{PlatformMCode})); len(m.Files) != want {
+		t.Errorf("manifest lists %d files, want the %d embedded ones for MCode", len(m.Files), want)
 	}
 	installed := map[string]string{}
 	for _, f := range m.Files {

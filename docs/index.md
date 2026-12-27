@@ -4,7 +4,7 @@
 
 | Doc | What it covers | Open when |
 | --- | --- | --- |
-| [design-decisions.md](design-decisions.md) | The principle the workflow follows as models grow stronger, and the reasons behind its parts — the subagents, the task artifacts and which are optional, the entry point and the session hook — and the alternatives set aside. | Before changing a skill, an agent definition, the task docs or the hook, or before proposing a design that may already have been tried. |
+| [design-decisions.md](design-decisions.md) | The principle the workflow follows as models grow stronger, and the reasons behind its parts — the subagents, the task artifacts and which are optional, where a reason lives, the entry point and the session hook — and the alternatives set aside. | Before changing a skill, an agent definition, the task docs or the hook, or before proposing a design that may already have been tried. |
 
 ## Scope
 

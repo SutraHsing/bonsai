@@ -17,7 +17,7 @@ import (
 )
 
 // wantSkills is the shipped skill set, pinned by the PRD.
-var wantSkills = []string{"bonsai-code", "bonsai-finish", "bonsai-plan", "bonsai-review", "bonsai-start", "writing-for-agents"}
+var wantSkills = []string{"bonsai-code", "bonsai-finish", "bonsai-plan", "bonsai-review", "bonsai-start", "readable-code", "writing-for-agents"}
 
 func loadManifest(t *testing.T, dir string) manifest {
 	t.Helper()
@@ -133,13 +133,6 @@ func TestInitFreshProject(t *testing.T) {
 		if installed[f.Path] != f.SHA256 {
 			t.Errorf("%s missing from the manifest or differing from the embedded copy", f.Path)
 		}
-	}
-	// 26 files: 8 under .agents/skills (five phase/entry skills plus the
-	// writing-for-agents trio), plus the three agents rendered for each of the
-	// five platforms, the OpenCode plugin, and the two license notices under
-	// .bonsai/.
-	if len(m.Files) != 26 {
-		t.Errorf("manifest lists %d files, want 26", len(m.Files))
 	}
 	if got, want := m.Platforms, []string{"claude", "opencode", "codex", "zcode", "mcode"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("manifest platforms = %v, want %v", got, want)
@@ -286,9 +279,12 @@ func TestInitPlatformSubset(t *testing.T) {
 			t.Errorf("manifest missing %s", p)
 		}
 	}
-	// 8 shared skill files + 3 opencode + its plugin + 3 codex + 2 license notices.
-	if len(m.Files) != 17 {
-		t.Errorf("manifest lists %d files, want 17", len(m.Files))
+	embedded, err := Manifest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := len(FilterFiles(embedded, []Platform{PlatformOpenCode, PlatformCodex})); len(m.Files) != want {
+		t.Errorf("manifest lists %d files, want the %d embedded ones for these platforms", len(m.Files), want)
 	}
 }
 
