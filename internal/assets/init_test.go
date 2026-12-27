@@ -16,7 +16,7 @@ import (
 	"github.com/SutraHsing/bonsai/internal/task"
 )
 
-// wantSkills is the shipped skill set, pinned by the PRD.
+// wantSkills is the shipped skill set.
 var wantSkills = []string{"bonsai-code", "bonsai-finish", "bonsai-plan", "bonsai-review", "bonsai-start", "readable-code", "writing-for-agents"}
 
 func loadManifest(t *testing.T, dir string) manifest {
@@ -94,8 +94,8 @@ func snapshotTree(t *testing.T, dir string) map[string]string {
 	return snap
 }
 
-// TestInitFreshProject covers AC 2: a bare directory gets the full asset
-// set, a manifest that matches it file for file, and the entry links.
+// TestInitFreshProject covers a fresh install: a bare directory gets the full
+// asset set, a manifest that matches it file for file, and the entry links.
 func TestInitFreshProject(t *testing.T) {
 	dataDir := isolateMCodeData(t)
 	dir := t.TempDir()

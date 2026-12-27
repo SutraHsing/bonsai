@@ -66,10 +66,8 @@ func docReviewBeforeAdvance(fsys fs.FS) string {
 
 // TestProcessContract runs the guard against the embedded assets as shipped,
 // then against fixtures that break a rule each on an otherwise clean set. A
-// check reading the wrong path would pass silently, so the counterexamples —
-// a doc reviewer that edits, a plan skill without the process line, one that
-// reviews the docs after advancing, a coder and a reviewer that leave the
-// skill out — show every rule bites.
+// check reading the wrong path would pass silently, so the counterexamples,
+// one per rule, show every rule bites.
 func TestProcessContract(t *testing.T) {
 	t.Run("embedded assets", func(t *testing.T) {
 		wantProcessProblems(t, FS(), nil)
