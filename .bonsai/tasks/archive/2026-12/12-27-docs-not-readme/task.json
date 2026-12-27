@@ -1,0 +1,8 @@
+{
+  "status": "finished",
+  "title": "Tell writing-for-users that a feature's reason and design belong in docs, not the README",
+  "base": "2b42f9aec0682c2ba8e53434ead6da7636570dfd",
+  "branch": "docs-not-readme",
+  "worktree": "../bonsai-worktrees/12-27-docs-not-readme",
+  "finishedAt": "2026-12-27T23:39:12+08:00"
+}
