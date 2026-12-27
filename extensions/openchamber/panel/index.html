@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Bonsai</title>
+    <style>
+      /* Host theme tokens arrive in onReady and land on these variables; the
+         values here are what the page falls back to before the first one. */
+      :root {
+        --bg: #ffffff;
+        --fg: #1f1f1f;
+        --muted: #6b6b6b;
+        --border: #d9d9d9;
+        --hover: #f0f0f0;
+        --primary: #2f6fed;
+        --primary-fg: #ffffff;
+        --font: system-ui, -apple-system, "Segoe UI", sans-serif;
+        --font-size: 13px;
+        --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+        --radius: 6px;
+      }
+      html,
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font: var(--font-size) / 1.45 var(--font);
+      }
+      #root {
+        padding: 12px;
+      }
+      h2 {
+        margin: 16px 0 6px;
+        font-size: 0.85em;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .dir {
+        font-family: var(--mono);
+        font-size: 0.95em;
+      }
+      .title {
+        margin: 2px 0 0;
+      }
+      .badge {
+        display: inline-block;
+        margin-left: 8px;
+        padding: 1px 7px;
+        border-radius: 999px;
+        background: var(--primary);
+        color: var(--primary-fg);
+        font-size: 0.8em;
+        font-weight: 600;
+        vertical-align: middle;
+      }
+      .badge.unknown {
+        background: transparent;
+        color: var(--fg);
+        border: 1px solid var(--border);
+      }
+      .track {
+        display: flex;
+        margin-top: 10px;
+        list-style: none;
+        padding: 0;
+      }
+      .track li {
+        flex: 1;
+        position: relative;
+        text-align: center;
+        font-size: 0.8em;
+        color: var(--muted);
+        white-space: nowrap;
+      }
+      .track li::before {
+        content: "";
+        position: absolute;
+        top: 0.7em;
+        left: -50%;
+        width: 100%;
+        border-top: 2px solid var(--border);
+      }
+      .track li:first-child::before {
+        display: none;
+      }
+      .track li.passed::before {
+        border-color: var(--primary);
+      }
+      .track .mark {
+        color: var(--border);
+        font-size: 1.15em;
+        line-height: 1;
+      }
+      .track li.passed .mark,
+      .track li.current .mark {
+        color: var(--primary);
+      }
+      .track .stage {
+        display: block;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .track li.passed {
+        color: var(--fg);
+      }
+      .track li.current {
+        font-weight: 600;
+        color: var(--fg);
+      }
+      dl {
+        margin: 0;
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 3px 12px;
+      }
+      dt {
+        color: var(--muted);
+      }
+      dd {
+        margin: 0;
+        font-family: var(--mono);
+        font-size: 0.92em;
+        overflow-wrap: anywhere;
+      }
+      .artifacts {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+      }
+      .artifacts li + li {
+        border-top: 1px solid var(--border);
+      }
+      .artifact-head {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 8px;
+      }
+      .artifact-head:hover {
+        background: var(--hover);
+      }
+      .toggle {
+        flex: 1;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+      }
+      .toggle .name {
+        font-family: var(--mono);
+        font-weight: 600;
+      }
+      .toggle .caret {
+        display: inline-block;
+        width: 1.1em;
+        color: var(--muted);
+      }
+      .path {
+        font-family: var(--mono);
+        font-size: 0.8em;
+        color: var(--muted);
+        overflow-wrap: anywhere;
+      }
+      button.small {
+        padding: 1px 8px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: var(--bg);
+        color: inherit;
+        font: inherit;
+        font-size: 0.85em;
+        cursor: pointer;
+      }
+      button.small:hover {
+        background: var(--hover);
+      }
+      button.small.copied {
+        color: var(--primary);
+        border-color: var(--primary);
+      }
+      pre {
+        margin: 0;
+        padding: 8px 10px;
+        border-top: 1px solid var(--border);
+        background: var(--hover);
+        font: 0.85em / 1.5 var(--mono);
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .note {
+        margin: 0;
+        color: var(--muted);
+      }
+      .tasks {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+      }
+      .tasks li {
+        display: grid;
+        grid-template-columns: auto auto 1fr;
+        gap: 8px;
+        padding: 6px 8px;
+        align-items: baseline;
+      }
+      .tasks li + li {
+        border-top: 1px solid var(--border);
+      }
+      .tasks li.bound {
+        background: var(--hover);
+        box-shadow: inset 3px 0 0 var(--primary);
+      }
+      .tasks .dir,
+      .tasks .status {
+        font-family: var(--mono);
+        font-size: 0.85em;
+      }
+      .tasks .status {
+        color: var(--muted);
+      }
+      .error {
+        padding: 10px 12px;
+        border: 1px solid var(--border);
+        border-left: 3px solid var(--primary);
+        border-radius: var(--radius);
+      }
+      .error p {
+        margin: 0 0 8px;
+      }
+      code {
+        font-family: var(--mono);
+        font-size: 0.92em;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="main.js"></script>
+  </body>
+</html>
