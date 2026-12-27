@@ -33,6 +33,7 @@ semantics — fails.
   happen are the tool's own job to tell through `--help`, interactive
   prompts, init output, and error text. A README passage patching over an
   awkward tool behaviour points at the tool to change.
+- **A feature's reason and design go to `docs/`, not the README.** Most people who read the README have come to use Bonsai, and few of them will change it, so the README says what they get, and the documents under `docs/` say why it was built that way. One reason belongs in both places: a principle that says what Bonsai itself is a judgement about. It can be a reason to use Bonsai, so it also goes under Philosophy.
 - **The quick start is walked.** When an install or init flow changes, run
   the README's path from zero. That walk validates it, not a read-through.
 
