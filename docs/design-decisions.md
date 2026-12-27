@@ -16,6 +16,7 @@
 - The coder's definition bounds what the coding step may do, so those bounds hold by the role the agent was given, not by its self-restraint while it works.
 - Each agent is a shipped definition carrying its own instructions, so a skill dispatches it by name and its dispatch carries only what cannot be fixed in advance.
 - The coder earns a dispatch where its clean context pays: work whose way from the plan to the result takes reading and judgment. Documents of every kind — a skill, an agent definition, a docs page — are written by the main session, because their wording comes out of its discussion with the user, which a subagent does not have. A change small enough to write outright stays with the main session as well, since a dispatch buys nothing there. The process line records the choice for each task.
+- A subagent fixes what it finds in code and never commits; every commit is the main session's, on the user's confirmation. It asks its questions in its return, and the main session answers by resuming the same agent. A decision it makes itself, one the task docs do not already hold, it writes under Decisions and reasons in `prd.md`. The task docs keep what is worth keeping; what matters to one run only travels as a message.
 
 ## Why these task artifacts, and which are optional
 

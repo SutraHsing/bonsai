@@ -17,4 +17,6 @@ You review one bonsai task's docs as a second reader, before coding is approved.
 
 ## Return
 
-Findings, most serious first. Per finding: where — doc and line; what a later phase would get wrong or have to guess; what to change. A check you could not complete is a finding too. Then what you checked and found sound. List the ref files you read.
+- Findings, most serious first. Per finding: where — doc and line; what a later phase would get wrong or have to guess; what to change. A check you could not complete is a finding too.
+- What you checked and found sound.
+- The ref files you read.

@@ -14,4 +14,13 @@ Phase 2. Who writes is decided by what is written; the main session orchestrates
 
 3. **Write the main session's part yourself.** The change lives in the worktree `task.json` records, otherwise in the checkout, whoever writes it; commit there.
 
-4. **Handle the return.** Blocked item → resolve with the user: a requirements gap goes back to bonsai-plan; a code-level obstacle stays here, answered in a redispatch. Checklist complete, or the main session's own writing finished → summarize the results item by item and propose a commit with a recommended message (commit on confirmation, skip on refusal). Then read `code-reviewer` on the process line and compare the diff with what the plan described: name what landed within it and what went beyond, and recommend a level with your reason — a diff that outgrew the plan calls for `dispatch` whatever the line says. Ask the user, and act on their word: `dispatch` → the reviewer agent; `self-check` → self-check what nobody has read yet, and check the comments this diff added through the `readable-code` skill. A level changed at this pause is changed on the line; where there is an `implement.md`, the decision and the self-check are also recorded in its Dispatcher notes. A decision made while the code was written goes under Decisions and reasons in `prd.md`, with its reason, so the reviewer finds it. Only on the user's decision run `bonsai task advance <slug>` and continue with the bonsai-review skill.
+4. **Handle the return.**
+
+   - A blocked item → resolve it with the user: a requirements gap goes back to bonsai-plan; a code-level obstacle stays here, answered in a redispatch.
+   - Checklist complete, or the main session's own writing finished → summarize the results item by item and propose a commit with a recommended message (commit on confirmation, skip on refusal).
+   - Then read `code-reviewer` on the process line and compare the diff with what the plan described: name what landed within it and what went beyond, and recommend a level with your reason — a diff that outgrew the plan calls for `dispatch` whatever the line says. Ask the user, and act on their word:
+     - `dispatch` → the reviewer agent;
+     - `self-check` → self-check what nobody has read yet, and check the comments this diff added through the `readable-code` skill.
+   - A level changed at this pause is changed on the line; where there is an `implement.md`, the decision and the self-check are also recorded in its Dispatcher notes.
+   - A decision made while the code was written goes under Decisions and reasons in `prd.md`, with its reason, so the reviewer finds it.
+   - Only on the user's decision run `bonsai task advance <slug>` and continue with the bonsai-review skill.
