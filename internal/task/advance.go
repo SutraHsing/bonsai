@@ -20,14 +20,13 @@ var gates = map[string]gate{
 	StatusPlanning: planningGate,
 }
 
-// planningGate requires the planning artifacts: prd.md and implement.md
-// written, the task docs holding at least one inline ref, and every ref's
-// file part present under the project root.
+// planningGate requires the planning artifacts: prd.md written, the task
+// docs holding at least one inline ref, and every ref's file part present
+// under the project root. Which other documents a task writes is judged in
+// the planning skill, not here.
 func planningGate(root, dir string) error {
-	for _, name := range []string{"prd.md", "implement.md"} {
-		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
-			return fmt.Errorf("missing %s", name)
-		}
+	if _, err := os.Stat(filepath.Join(dir, "prd.md")); err != nil {
+		return errors.New("missing prd.md")
 	}
 	refs, err := ExtractRefs(dir)
 	if err != nil {

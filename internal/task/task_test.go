@@ -417,9 +417,9 @@ func TestPlanningGate(t *testing.T) {
 			"prd.md",
 		},
 		{
-			"missing implement.md",
+			"prd only passes",
 			map[string]string{"prd.md": "```ref\n{\"ref\": \"docs/anchor.md\"}\n```\n"},
-			"implement.md",
+			"",
 		},
 		{
 			"no refs in the docs",

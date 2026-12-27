@@ -11,7 +11,7 @@ import (
 const (
 	docReviewer   = "bonsai-doc-reviewer" // the read-only second reader bonsai-plan dispatches
 	readOnlyRule  = "Change nothing"      // what the doc reviewer's definition must say of itself
-	processFormat = "Process: <docs>"     // how prd.md's first line begins
+	processFormat = "Process: coder: <"   // how prd.md's first line begins
 )
 
 // processContract lists the ways the assets under fsys still disagree with the
@@ -82,7 +82,7 @@ func TestProcessContract(t *testing.T) {
 
 	t.Run("plan skill reviews the docs after advancing", func(t *testing.T) {
 		set := processCleanSet()
-		set[skillPath("bonsai-plan")] = mapFile("## The process line\n\nfirst line: `" + processFormat + " · doc review: dispatch`.\n7. only on approval run `" + advanceCmd + "`.\n8. dispatch the `" + docReviewer + "`.\n")
+		set[skillPath("bonsai-plan")] = mapFile("## The process line\n\nfirst line: `" + processFormat + " · doc-reviewer: dispatch`.\n7. only on approval run `" + advanceCmd + "`.\n8. dispatch the `" + docReviewer + "`.\n")
 		wantProcessProblems(t, set, []string{
 			skillPath("bonsai-plan") + ": " + docReviewer + " after " + advanceCmd,
 		})
@@ -94,7 +94,7 @@ func TestProcessContract(t *testing.T) {
 // its advance, and the doc reviewer's definition saying it changes nothing.
 func processCleanSet() fstest.MapFS {
 	return fstest.MapFS{
-		skillPath("bonsai-plan"): mapFile("## The process line\n\nfirst line: `" + processFormat + " · doc review: dispatch`.\n5. dispatch the `" + docReviewer + "`.\n7. only on approval run `" + advanceCmd + "`.\n"),
+		skillPath("bonsai-plan"): mapFile("## The process line\n\nfirst line: `" + processFormat + " · doc-reviewer: dispatch`.\n5. dispatch the `" + docReviewer + "`.\n7. only on approval run `" + advanceCmd + "`.\n"),
 		agentPath(docReviewer):   mapFile("- " + readOnlyRule + ": no file written.\n"),
 	}
 }

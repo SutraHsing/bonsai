@@ -62,18 +62,13 @@ func gitProject(t *testing.T) string {
 }
 
 // planTask opens a task through the CLI and writes what the planning→coding
-// gate asks for — prd.md and implement.md, holding one inline ref whose file
-// part exists under the project root — and returns its directory name.
+// gate asks for — prd.md holding one inline ref whose file part exists under
+// the project root — and returns its directory name.
 func planTask(t *testing.T, slug, title string) string {
 	t.Helper()
 	dir := newTask(t, slug, title)
-	for file, content := range map[string]string{
-		"prd.md":       "# PRD\n```ref\n{\"ref\": \"README.md\"}\n```\n",
-		"implement.md": "# Implement\n",
-	} {
-		if err := os.WriteFile(filepath.Join(".bonsai", "tasks", dir, file), []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.WriteFile(filepath.Join(".bonsai", "tasks", dir, "prd.md"), []byte("# PRD\n```ref\n{\"ref\": \"README.md\"}\n```\n"), 0o644); err != nil {
+		t.Fatal(err)
 	}
 	return dir
 }

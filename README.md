@@ -21,7 +21,7 @@ heavy lifting to subagents.
           ▼  status: planning
     /bonsai-plan ───── interviews you, brainstorms, writes the task docs and refs
           │
-          ├── optional ──▶ bonsai-doc-reviewer
+          ├──────────────▶ bonsai-doc-reviewer
           │
           ▼  status: coding
     /bonsai-code ───── assembles context, delegates
@@ -31,7 +31,7 @@ heavy lifting to subagents.
           ▼  status: reviewing
     /bonsai-review ─── runs the review pass, adjudicates findings with you
           │
-          ├── optional ──▶ bonsai-reviewer
+          ├──────────────▶ bonsai-reviewer
           │
           ▼  status: finishing
     /bonsai-finish ─── lands the commits, archives the task
@@ -39,9 +39,9 @@ heavy lifting to subagents.
           ▼  status: finished
 ```
 
-Subagents: 
+Subagents, each dispatched only where the task's process line says so: 
 `bonsai-doc-reviewer` reviews the task docs; 
-`bonsai-coder` works the `implement.md` checklist; 
+`bonsai-coder` writes the code; 
 `bonsai-reviewer` audits and fixes the diff (or a self-check replaces it).
 
 ### Task artifacts
@@ -51,12 +51,16 @@ Task artifacts live in `.bonsai/tasks/<MM-DD-slug>/` while the task runs; once
 
 - `task.json` — written by `bonsai task`: status, title, base commit, branch,
   worktree.
-- `prd.md` — written by `/bonsai-plan`: goal, non-goals, acceptance criteria;
-  its first line is the process line.
-- `design.md` — written by `/bonsai-plan` when a boundary, contract, or
-  trade-off needs it: chosen approach, rejected alternatives, contracts.
-- `implement.md` — written by `/bonsai-plan`, worked through by `bonsai-coder`:
-  ordered checklist, Verification, Rollback, Dispatcher notes.
+- `prd.md` — written by `/bonsai-plan` for every task: goal, non-goals, the
+  current state and facts, decisions and reasons, acceptance criteria; its
+  first line is the process line.
+- `design.md` — written by `/bonsai-plan` when a decision or a contract is
+  worth its own record, or a string or format has to be exact: the decision,
+  rejected alternatives, contracts.
+- `implement.md` — written by `/bonsai-plan` when order is a constraint or a
+  step is hard to undo: ordered checklist, Verification, Rollback, Dispatcher
+  notes.
+- A task that needs neither is planned with `prd.md` alone.
 - `refs` — fenced `ref` blocks beside the prose in the task docs: repo paths
   (and optional `#fragment` anchors) the coder builds against and the reviewer
   checks.
@@ -97,6 +101,10 @@ Restart your agent session and run `/bonsai-start`.
    never the backbone of the workflow.
 4. **One Go binary** — CLI and hooks alike ship as one fast, static,
    dependency-light binary. No runtime to install, no script sprawl.
+5. **Fewer constraints as models grow** — Bonsai records what a model cannot
+   know by itself: the goal, the facts and the decisions behind a change. What
+   it tells the model about how to work stays down to the few rules the model
+   still needs, and as models improve those are the rules it drops.
 
 ## License
 

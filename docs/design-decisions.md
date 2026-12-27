@@ -2,6 +2,12 @@
 
 > Shortcut, not the source of truth (see [index.md](index.md#maintenance)).
 
+## Why the constraints stay few
+
+- The workflow is built on the expectation that models keep getting stronger, and the stronger they get, the less it should tell them how to work.
+- One kind of rule keeps the result answerable to a person: the goal and the scope, the decisions a person made and the options set aside, the approval before any code, and acceptance criteria written as commands. A stronger model needs these as much as a weaker one does, because none of them is something it can work out for itself.
+- The other kind makes up for what a model cannot yet do well: telling it the steps, writing its text for it in advance, requiring a document whatever the task. These are the constraints. They are kept few, each is left out where the model no longer needs it, and they are what is removed as models improve.
+
 ## Why a subagent writes the code
 
 - The coder works from a clean context holding only the written task docs. The main session's context is spent on the discussion with the user and on exploring the code; coding from a clean one means no compaction in the middle and better code.
@@ -9,14 +15,16 @@
 - The coder is dispatched with the task directory, never the conversation, so a run of it shows whether the docs alone are enough to build from: an item it cannot complete is a gap in the docs, found before any review.
 - The coder's definition bounds what the coding step may do, so those bounds hold by the role the agent was given, not by its self-restraint while it works.
 - Each agent is a shipped definition carrying its own instructions, so a skill dispatches it by name and its dispatch carries only what cannot be fixed in advance.
+- The coder earns a dispatch where its clean context pays: work whose way from the plan to the result takes reading and judgment. Documents of every kind — a skill, an agent definition, a docs page — are written by the main session, because their wording comes out of its discussion with the user, which a subagent does not have. A change small enough to write outright stays with the main session as well, since a dispatch buys nothing there. The process line records the choice for each task.
 
 ## Why these task artifacts, and which are optional
 
-- `prd.md` and `implement.md` are always written: the diff is reviewed against every acceptance criterion and every checklist criterion in them.
-- `design.md` only at a boundary. All three documents for every task was the earlier practice, and small tasks came out long. One merged document was tried next: the same content as the pair, and one more layout for the CLI gate, the agents and the skills to recognise. What remained is the rule in bonsai-plan.
+- `prd.md` is of the first kind, and every task has it: the diff is reviewed against every acceptance criterion in it, and it carries the current state the planning explored and the decisions made with their reasons, so a reason outlives the discussion whether or not any other document is written. It records the environment and the goal and leaves the method open.
+- The three documents answer separate questions, so a task writes each on its own merit. `prd.md` says what the change is for, what was found and what was decided. `design.md` keeps a decision or a contract that deserves a record of its own, with any string or format that has to be exact. `implement.md` gives the order of the work where the order is a constraint or a step is hard to undo, and leaves what each step looks like in code to the coder. How complex the task is decides whether the last two are worth writing.
+- A task can be planned with `prd.md` alone. It qualifies when the order of its steps is not a constraint, undoing it is reverting the commit, nothing in it is worth its own record, and the project's verification already covers its checks. The acceptance criteria are then the whole contract, and the coder works from them.
 - The checks that apply to the whole project are in one command, not in the task docs. When every task wrote them out again, the copies differed in wording and fell behind CI. Now the command is written once and `AGENTS.md` names it, so CI and every task run the same checks, and a task's docs list only the checks for that task.
 
-## Why one entry point, one hook line, and no inline mode
+## Why one entry point and one hook line
 
 - One entry point rather than a command per phase. The status routes, so the user has nothing to remember about phases:
   - `/bonsai-start` does it when a session takes up a task.
@@ -24,7 +32,6 @@
   - Inside a session, the running skill names the next at its end.
 - The hook stays light: it fires only at session boundaries, never on every turn. A line on every turn would be repeated with every prompt, for a status that changes only a few times in a task.
 - The hook line is a pointer, not an instruction: what to do is written once, in the phase skills.
-- There is no mode in which the main session writes the code. The coder is dispatched on every platform; a user who wants the main session to write something itself says so in the conversation. A need that small is left to the developer, not made a workflow variant.
 
 ## Boundaries
 
