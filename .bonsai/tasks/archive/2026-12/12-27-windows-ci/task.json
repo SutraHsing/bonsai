@@ -1,0 +1,8 @@
+{
+  "status": "finished",
+  "title": "Make the npm tests pass on Windows",
+  "base": "606dad57d6ad6db9c56b753502d8cfe58b6c1b9e",
+  "branch": "windows-ci",
+  "worktree": "../bonsai-worktrees/12-27-windows-ci",
+  "finishedAt": "2026-12-28T00:05:01+08:00"
+}
