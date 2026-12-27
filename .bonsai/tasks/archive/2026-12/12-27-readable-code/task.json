@@ -1,0 +1,8 @@
+{
+  "status": "finished",
+  "title": "Add the readable-code skill and point the coder and reviewer at it",
+  "base": "96acf92d5b27074a988700bf255b01ba5e4a90b9",
+  "branch": "readable-code",
+  "worktree": "../bonsai-worktrees/12-27-readable-code",
+  "finishedAt": "2026-12-27T21:21:18+08:00"
+}
