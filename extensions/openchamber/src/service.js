@@ -127,10 +127,12 @@ function readArtifact(directory, task, name) {
   if (info === null || !info.isFile()) {
     return { status: 404, body: { error: "not-found" } };
   }
-  // A UTF-16 unit comes from at least two UTF-8 bytes (a four-byte sequence is
-  // the shortest that yields two), so past twice the ceiling in bytes the text
-  // is over it whatever it holds, and need not be read to be refused.
-  if (info.size > MAX_ARTIFACT_LENGTH * 2) {
+  // A UTF-16 unit is at most three UTF-8 bytes — a three-byte sequence is one
+  // unit, a four-byte one two — so past three times the ceiling in bytes the
+  // text is over it whatever it holds, and need not be read to be refused.
+  // Under that it depends on the content: one byte a unit for ASCII, three
+  // for CJK, and the text is read and counted.
+  if (info.size > MAX_ARTIFACT_LENGTH * 3) {
     return { status: 413, body: { error: "file-too-large" } };
   }
   const content = readText(file);
@@ -146,12 +148,13 @@ function readArtifact(directory, task, name) {
 // --- watching .bonsai -----------------------------------------------------
 
 // Where recursive fs.watch is unavailable, the directories that together see
-// what a recursive watcher would: .runtime and sessions for a record, tasks
-// for a task directory, and each task directory for its files.
+// what a recursive watcher would: .bonsai for .runtime appearing, .runtime
+// and sessions for a record, tasks for a task directory, and each task
+// directory for its files.
 function fallbackDirs(bonsai) {
   const runtime = path.join(bonsai, ".runtime");
   const tasks = path.join(bonsai, "tasks");
-  const dirs = [runtime, path.join(runtime, "sessions"), tasks];
+  const dirs = [bonsai, runtime, path.join(runtime, "sessions"), tasks];
   try {
     for (const entry of readdirSync(tasks, { withFileTypes: true })) {
       if (entry.isDirectory() && entry.name !== "archive") {
@@ -179,9 +182,13 @@ function createWatchers(emit) {
   const timers = new Map(); // directory → Timeout of the emit waiting out the debounce
   let clock = 0; // last-used stamp, monotonic: which project to drop when full
 
+  // Stops the project's inner watchers and marks it unwatched, so that the
+  // align that follows on every teardown sets them up again — a project left
+  // marked watched would have align return early, and hear nothing more.
   const closeInner = (project) => {
     for (const watcher of project.inner) watcher.close();
     project.inner = [];
+    project.watching = false;
   };
 
   const forget = (directory) => {
@@ -221,11 +228,15 @@ function createWatchers(emit) {
     return { watcher, error: null };
   };
 
+  // A watcher that errored is retired. The inner watchers are one set — one
+  // recursive watch, or the fallback's directories rebuilt together — so the
+  // rest go with it, and align starts the set again; a root that failed is
+  // simply started again.
   function retire(directory, watcher) {
     const project = projects.get(directory);
     if (project === undefined) return;
     if (project.root === watcher) project.root = null;
-    project.inner = project.inner.filter((other) => other !== watcher);
+    else closeInner(project);
     watcher.close();
     align(directory);
     changed(directory);
@@ -290,7 +301,6 @@ function createWatchers(emit) {
     const bonsai = path.join(directory, ".bonsai");
     if (!isDirectory(bonsai)) {
       closeInner(project);
-      project.watching = false;
       return;
     }
     if (project.watching) return;

@@ -356,7 +356,7 @@ function readArtifact(directory, task, name) {
   if (info === null || !info.isFile()) {
     return { status: 404, body: { error: "not-found" } };
   }
-  if (info.size > MAX_ARTIFACT_LENGTH * 2) {
+  if (info.size > MAX_ARTIFACT_LENGTH * 3) {
     return { status: 413, body: { error: "file-too-large" } };
   }
   const content = readText(file);
@@ -371,7 +371,7 @@ function readArtifact(directory, task, name) {
 function fallbackDirs(bonsai) {
   const runtime = path.join(bonsai, ".runtime");
   const tasks = path.join(bonsai, "tasks");
-  const dirs = [runtime, path.join(runtime, "sessions"), tasks];
+  const dirs = [bonsai, runtime, path.join(runtime, "sessions"), tasks];
   try {
     for (const entry of readdirSync(tasks, { withFileTypes: true })) {
       if (entry.isDirectory() && entry.name !== "archive") {
@@ -389,6 +389,7 @@ function createWatchers(emit) {
   const closeInner = (project) => {
     for (const watcher of project.inner) watcher.close();
     project.inner = [];
+    project.watching = false;
   };
   const forget = (directory) => {
     clearTimeout(timers.get(directory));
@@ -424,7 +425,7 @@ function createWatchers(emit) {
     const project = projects.get(directory);
     if (project === void 0) return;
     if (project.root === watcher) project.root = null;
-    project.inner = project.inner.filter((other) => other !== watcher);
+    else closeInner(project);
     watcher.close();
     align(directory);
     changed(directory);
@@ -468,7 +469,6 @@ function createWatchers(emit) {
     const bonsai = path.join(directory, ".bonsai");
     if (!isDirectory(bonsai)) {
       closeInner(project);
-      project.watching = false;
       return;
     }
     if (project.watching) return;

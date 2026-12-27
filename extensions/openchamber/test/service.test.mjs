@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 // service emits. Nothing from node_modules — the bundle has the SDK in it.
 const extension = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const serviceMain = path.join(extension, "service", "main.js");
+const noRecursiveWatch = path.join(extension, "test", "no-recursive-watch.cjs");
 const TOKEN = "bonsai-test-token";
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const PRD = "# PRD — Demo\n\nText with unicode: 任务 🌳\n";
@@ -91,8 +92,9 @@ function fakeHost(cleanups) {
   });
 }
 
-function spawnService(cleanups, env) {
-  const child = spawn(process.execPath, [serviceMain], { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+// nodeArgs go before the bundle: the one use is a --require preload.
+function spawnService(cleanups, env, nodeArgs = []) {
+  const child = spawn(process.execPath, [...nodeArgs, serviceMain], { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
   let output = "";
   child.stdout.on("data", (chunk) => {
     output += chunk;
@@ -120,6 +122,22 @@ async function call(port, pathname, { token = TOKEN, method = "GET", params } = 
     body = text;
   }
   return { status: response.status, body, text };
+}
+
+// Resolves once the service answers /health; a service that exits or never
+// listens fails with what it printed.
+async function whenListening(port, service) {
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    if (service.child.exitCode !== null) throw new Error(`service exited early:\n${service.output()}`);
+    try {
+      if ((await call(port, "/health")).status === 200) return;
+    } catch {
+      // not listening yet
+    }
+    assert.ok(Date.now() < deadline, `service not ready:\n${service.output()}`);
+    await sleep(50);
+  }
 }
 
 // A 200 with exactly this JSON body: compared on the parsed body, since that
@@ -210,17 +228,7 @@ test("service", { timeout: 120_000 }, async (t) => {
     OPENCHAMBER_SERVICE_TOKEN: TOKEN,
     OPENCHAMBER_HOST_CALLBACK_URL: host.url,
   });
-  const deadline = Date.now() + 10_000;
-  for (;;) {
-    if (service.child.exitCode !== null) throw new Error(`service exited early:\n${service.output()}`);
-    try {
-      if ((await call(port, "/health")).status === 200) break;
-    } catch {
-      // not listening yet
-    }
-    assert.ok(Date.now() < deadline, `service not ready:\n${service.output()}`);
-    await sleep(50);
-  }
+  await whenListening(port, service);
 
   const state = (params) => call(port, "/state", { params }).then((r) => r.body);
   const query = (params) => ({ directory: root, ...params });
@@ -410,37 +418,45 @@ test("service", { timeout: 120_000 }, async (t) => {
     const file = path.join(big, ".bonsai", "tasks", "12-27-big", "prd.md");
     const at = (content) => artifact({ directory: big, task: "12-27-big", name: "prd.md" });
 
-    write(file, "a".repeat(2_000_001));
+    write(file, "a".repeat(2_000_001)); // one byte a unit: one over
     assert.deepEqual(await at(), { status: 413, body: { error: "file-too-large" }, text: '{"error":"file-too-large"}' });
-    write(file, "🌳".repeat(1_000_001)); // 4 bytes a unit pair: over the ceiling in bytes and in units
+    write(file, "🌳".repeat(1_000_001)); // 4,000,004 bytes, 2,000,002 units: over in both
+    assert.equal((await at()).status, 413);
+    write(file, "中".repeat(2_000_001)); // 6,000,003 bytes, 2,000,001 units: three bytes a unit, past the byte rule and over in units too
     assert.equal((await at()).status, 413);
 
     write(file, "a".repeat(2_000_000));
     const limit = await at();
     assert.equal(limit.status, 200);
     assert.equal(limit.body.content.length, 2_000_000);
-    write(file, "🌳".repeat(1_000_000)); // 4,000,000 bytes, 2,000,000 units: past the byte rule's edge only in appearance
+    write(file, "🌳".repeat(1_000_000)); // 4,000,000 bytes, 2,000,000 units: at the ceiling
     const wide = await at();
     assert.equal(wide.status, 200);
     assert.equal(wide.body.content.length, 2_000_000);
+    write(file, "中".repeat(1_400_000)); // 4,200,000 bytes and 1,400,000 units: the ceiling is in units, not bytes
+    const cjk = await at();
+    assert.equal(cjk.status, 200);
+    assert.equal(cjk.body.content.length, 1_400_000);
   });
 
   // --- watching ------------------------------------------------------------
 
   // Performs a change and waits for the one emit it must cause, checking the
   // call as OpenChamber would see it. The pause first lets a previous change's
-  // last event land, so the count starts clean.
-  const expectEmit = async (action, directory = root) => {
+  // last event land, so the count starts clean. to is the host the service
+  // that watches directory reports to — the one service, except in the test
+  // that starts another.
+  const expectEmit = async (action, directory = root, to = host) => {
     await sleep(300);
-    const before = host.calls.length;
+    const before = to.calls.length;
     await action();
-    await host.waitFor(before + 1);
-    const last = host.calls.at(-1);
+    await to.waitFor(before + 1);
+    const last = to.calls.at(-1);
     assert.equal(last.url, "/service/call");
     assert.equal(last.method, "panels.emit");
     assert.deepEqual(last.input, { topic: "bonsai/changed", data: { directory } });
     assert.equal(last.authorization, `Bearer ${TOKEN}`);
-    return host.calls.length - before;
+    return to.calls.length - before;
   };
 
   await t.test("a task.json rewrite is emitted, and /state shows it", async () => {
@@ -549,5 +565,61 @@ test("service", { timeout: 120_000 }, async (t) => {
     assert.equal((await state({ directory: gone })).project, true);
     await expectEmit(() => rmSync(path.join(gone, ".bonsai"), { recursive: true }), gone);
     assert.equal((await state({ directory: gone })).project, false);
+  });
+
+  await t.test("where recursive fs.watch is unavailable, the fallback watchers are set up again after every event", async () => {
+    // A second service, preloaded to refuse every recursive watch as a platform
+    // without the feature does, on a project of one task and no .runtime yet,
+    // so that a task directory, the sessions directory, and a record all
+    // arrive after the watch began. Its own host keeps its emits apart.
+    const fallbackHost = await fakeHost(cleanups);
+    const fallbackRoot = mkdtempSync(path.join(os.tmpdir(), "bonsai-openchamber-fallback-"));
+    cleanups.push(() => rmSync(fallbackRoot, { recursive: true, force: true }));
+    const demoDir = path.join(fallbackRoot, ".bonsai", "tasks", "12-27-demo");
+    write(path.join(demoDir, "task.json"), json({ status: "planning", title: "Demo task" }));
+    const fallbackPort = await freePort();
+    const fallback = spawnService(
+      cleanups,
+      { OPENCHAMBER_SERVICE_PORT: String(fallbackPort), OPENCHAMBER_SERVICE_TOKEN: TOKEN, OPENCHAMBER_HOST_CALLBACK_URL: fallbackHost.url },
+      ["--require", noRecursiveWatch],
+    );
+    await whenListening(fallbackPort, fallback);
+    const fallbackState = (params = {}) => call(fallbackPort, "/state", { params: { directory: fallbackRoot, ...params } }).then((r) => r.body);
+    const emit = (action) => expectEmit(action, fallbackRoot, fallbackHost);
+
+    // The service asked for a recursive watch, and was refused: what follows
+    // is the fallback path, not the recursive one passing in its stead. The
+    // refusal is read from stderr, which can arrive after the answer.
+    await fallbackState();
+    for (const deadline = Date.now() + 2000; !/no-recursive-watch: refused a recursive watch/.test(fallback.output()); ) {
+      assert.ok(Date.now() < deadline, `the preload never refused a recursive watch:\n${fallback.output()}`);
+      await sleep(20);
+    }
+
+    // Two rewrites in a row: the second is heard only if the first event led
+    // to the watchers being set up again, not taken down for good.
+    await emit(() => write(path.join(demoDir, "task.json"), json({ status: "coding", title: "Demo task" })));
+    await emit(() => write(path.join(demoDir, "task.json"), json({ status: "reviewing", title: "Demo task" })));
+    assert.deepEqual((await fallbackState()).tasks, [{ dir: "12-27-demo", title: "Demo task", status: "reviewing", bound: false }]);
+
+    // A task directory that appears is watched from then on: a change to its
+    // task.json later is heard.
+    const newDir = path.join(fallbackRoot, ".bonsai", "tasks", "12-27-new");
+    await emit(() => write(path.join(newDir, "task.json"), json({ status: "planning", title: "New task" })));
+    await emit(() => write(path.join(newDir, "task.json"), json({ status: "coding", title: "New task" })));
+    assert.deepEqual(
+      (await fallbackState()).tasks.map((task) => [task.dir, task.status]),
+      [
+        ["12-27-demo", "reviewing"],
+        ["12-27-new", "coding"],
+      ],
+    );
+
+    // The sessions directory appears together with the first record: that is
+    // heard too, and the binding follows.
+    await emit(() => write(path.join(fallbackRoot, ".bonsai", ".runtime", "sessions", "opencode-ses_fallback.json"), json({ task: "12-27-new" })));
+    assert.deepEqual((await fallbackState({ sessionID: "ses_fallback" })).binding, { task: "12-27-new" });
+
+    for (const received of fallbackHost.calls) assert.deepEqual(received.input, { topic: "bonsai/changed", data: { directory: fallbackRoot } });
   });
 });
