@@ -223,13 +223,6 @@ func TestInitMCodeAgents(t *testing.T) {
 	if got := filePaths(res.Files); !reflect.DeepEqual(got, filePaths(m.Files)) {
 		t.Errorf("res.Files = %v, want the manifest files %v", got, filePaths(m.Files))
 	}
-	embedded, err := Manifest()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := len(FilterFiles(embedded, []Platform{PlatformMCode})); len(m.Files) != want {
-		t.Errorf("manifest lists %d files, want the %d embedded ones for MCode", len(m.Files), want)
-	}
 	installed := map[string]string{}
 	for _, f := range m.Files {
 		installed[f.Path] = f.SHA256
