@@ -1,0 +1,8 @@
+{
+  "status": "finished",
+  "title": "Project-wide verification as one project asset that planning reads, builds on and keeps current",
+  "base": "27558d9e2779202926966c7b03f5e508db5a1cd4",
+  "branch": "verification-asset",
+  "worktree": "../bonsai-worktrees/12-26-verification-asset",
+  "finishedAt": "2026-12-27T10:41:37+08:00"
+}
