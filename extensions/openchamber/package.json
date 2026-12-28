@@ -1,0 +1,35 @@
+{
+  "name": "bonsai-openchamber",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OpenChamber extension: a rail panel for the session's Bonsai task",
+  "type": "module",
+  "openchamber": {
+    "apiVersion": 1,
+    "engines": {
+      "openchamber": ">=2.7.3"
+    },
+    "contributes": {
+      "panel": {
+        "id": "bonsai-task",
+        "name": "Bonsai",
+        "icon": "task",
+        "entry": "panel/index.html"
+      },
+      "service": {
+        "entry": "service/main.js",
+        "runtime": "host",
+        "keepRunning": true
+      }
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test test/state.test.mjs test/service.test.mjs test/manifest.test.mjs"
+  },
+  "devDependencies": {
+    "@openchamber/sdk": "2.7.3",
+    "esbuild": "0.28.2",
+    "markdown-it": "15.2.2"
+  }
+}
