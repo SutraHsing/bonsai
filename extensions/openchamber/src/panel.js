@@ -23,8 +23,10 @@ let snapshot = null; // the last /state answer
 let failure = null; // why there is none: a string to show
 let expandedName = null;
 // The open preview's content: idle (nothing open), loading, ready, reloading
-// (showing the last content while reading again), or error.
-const preview = { status: "idle", sequence: 0, content: "", note: "" };
+// (showing the last content while reading the same doc again), or error.
+// key is "<task>/<name>", the doc the content belongs to: another doc or task
+// never shows it while its own content is being read.
+const preview = { status: "idle", sequence: 0, key: null, content: "", note: "" };
 let copied = null; // { path, label }: the Copy button that just answered, for a moment
 let copiedTimer = null;
 let sequence = 0; // the refresh being answered; an older answer is dropped
@@ -136,13 +138,16 @@ function settlePreview() {
   }
   if (expandedName === null) {
     preview.sequence++;
+    preview.key = null;
     preview.status = "idle";
     return;
   }
   const task = snapshot.task.dir;
   const name = expandedName;
+  const key = `${task}/${name}`;
   const mine = ++preview.sequence;
-  const reloading = preview.status === "ready" || preview.status === "reloading";
+  const reloading = preview.key === key && (preview.status === "ready" || preview.status === "reloading");
+  preview.key = key;
   preview.status = reloading ? "reloading" : "loading";
   host
     .serviceRequest({ method: "GET", path: "/artifact", query: query({ task, name }) })
@@ -192,17 +197,15 @@ function toggle(name) {
 function copy(path) {
   const show = (label) => {
     copied = { path, label };
+    clearTimeout(copiedTimer);
+    copiedTimer = setTimeout(() => {
+      copied = null;
+      render();
+    }, 1500);
     render();
   };
   host.writeClipboard(path).then(
-    () => {
-      show("Copied");
-      clearTimeout(copiedTimer);
-      copiedTimer = setTimeout(() => {
-        copied = null;
-        render();
-      }, 1500);
-    },
+    () => show("Copied"),
     () => show("Copy failed"),
   );
 }

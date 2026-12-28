@@ -54,10 +54,11 @@ const isFile = (file) => stat(file)?.isFile() === true;
 // tasks differently on every machine.
 const byName = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b));
 
-// The unfinished tasks directly under tasks/, by directory name, as Bonsai's
-// own list reads them (internal/task/store.go, List) — except that a task.json
-// missing or broken is skipped here rather than failing the whole list, and so
-// is the archive and anything that is not a directory.
+// The unfinished tasks directly under tasks/, by directory name in byte order,
+// skipping the archive and anything that is not a directory as Bonsai's own
+// list does (internal/task/store.go, List). Unlike List, a broken task.json is
+// skipped here rather than failing the whole list, and a missing tasks
+// directory reads as no tasks.
 function listTasks(tasksDir, boundDir) {
   let entries;
   try {

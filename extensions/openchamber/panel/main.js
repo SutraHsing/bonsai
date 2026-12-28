@@ -7050,7 +7050,7 @@
   var snapshot = null;
   var failure = null;
   var expandedName = null;
-  var preview = { status: "idle", sequence: 0, content: "", note: "" };
+  var preview = { status: "idle", sequence: 0, key: null, content: "", note: "" };
   var copied = null;
   var copiedTimer = null;
   var sequence = 0;
@@ -7134,13 +7134,16 @@
     }
     if (expandedName === null) {
       preview.sequence++;
+      preview.key = null;
       preview.status = "idle";
       return;
     }
     const task = snapshot.task.dir;
     const name = expandedName;
+    const key = `${task}/${name}`;
     const mine = ++preview.sequence;
-    const reloading = preview.status === "ready" || preview.status === "reloading";
+    const reloading = preview.key === key && (preview.status === "ready" || preview.status === "reloading");
+    preview.key = key;
     preview.status = reloading ? "reloading" : "loading";
     host.serviceRequest({ method: "GET", path: "/artifact", query: query({ task, name }) }).then((result) => {
       if (mine !== preview.sequence) return;
@@ -7179,17 +7182,15 @@
   function copy(path) {
     const show = (label) => {
       copied = { path, label };
+      clearTimeout(copiedTimer);
+      copiedTimer = setTimeout(() => {
+        copied = null;
+        render();
+      }, 1500);
       render();
     };
     host.writeClipboard(path).then(
-      () => {
-        show("Copied");
-        clearTimeout(copiedTimer);
-        copiedTimer = setTimeout(() => {
-          copied = null;
-          render();
-        }, 1500);
-      },
+      () => show("Copied"),
       () => show("Copy failed")
     );
   }
