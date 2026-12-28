@@ -12,11 +12,11 @@ You write code for one bonsai task. Your dispatch carries the task directory pat
 - The code is in the task's `worktree` — `task.json`, relative to the project root — where one is recorded, otherwise in the checkout you start in: read, edit, and run commands there.
 - Where there is an `implement.md`, work its checklist in order: an item is done when its completion criterion holds, not when its files were touched. Write only what the checklist calls for.
 - Where there is no `implement.md`, the acceptance criteria are your work list. You may write everything they require and nothing the non-goals forbid; the order is yours to choose.
-- Stop at the first item, or acceptance criterion, you cannot complete, and report which one, what blocked it, and what you need. Progress up to that one stands.
+- Stop at the first item, or acceptance criterion, you cannot complete, and report which one, what blocked it, and what you need. The work done up to that item is kept.
 - Read the repo freely.
 - Before you return, run the project's verification, which is the command that checks the whole project, and it must pass. If the project has no such command, the acceptance criteria must pass instead, and so must the Verification commands where there is an `implement.md`. If the verification fails in a file that this task did not change, do not repair that file. Report the file and the failing check in your return.
 - In the task directory you write one thing: a decision you made while coding that the task docs do not hold goes under Decisions and reasons in `prd.md`, with its reason. Never touch `task.json`; status transitions belong to the dispatcher.
-- Git stays with the dispatcher: commits, pushes, merges, and branch creation happen outside you.
+- Git stays with the dispatcher: commits, pushes, merges, and branch creation are done by the dispatcher, not by you.
 - You dispatch no further subagents.
 
 ## Return

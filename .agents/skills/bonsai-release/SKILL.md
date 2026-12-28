@@ -21,16 +21,15 @@ GitHub Release and npm, while every earlier version stays untouched.
 - A pushed tag and a published npm version never move: never force-push,
   delete, or reuse a tag; never publish the same version twice. Fix a bad
   release by shipping the next version.
-- A GitHub Release body can be corrected or backfilled after publishing;
+- A GitHub Release body can be corrected after publishing, or filled in later;
   that never changes the tag. Published npm metadata and READMEs cannot be
   changed, only a new version can carry a fix.
-- Publish only from a clean, up-to-date `main` with green CI. The
+- Publish only from a clean, up-to-date `main` whose latest CI run succeeded. The
   repository release tool in `scripts/release` owns the mechanical steps
   (preflight, tag, waiting, verification); let it run to its verdict instead
   of reproducing its steps by hand.
 - A failure stops the release at that stage. Inspect the reported tag and run
-  URL before deciding anything; do not blindly retry a tag push, failed
-  workflow, or npm publish. Waiting for CI, the release workflow, or registry
+  URL before deciding anything; do not retry a tag push, a failed workflow, or an npm publish without having looked. Waiting for CI, the release workflow, or registry
   propagation is expected.
 - Credentials stay out of chat, commands, and shell history; CI publishes
   npm with the repository's stored secret.

@@ -7,13 +7,13 @@ description: Use when about to run git commit, when writing a commit message, or
 
 One format for every commit message, and one place that decides which rules apply: the repository's written rules when it has them, this standard when it does not.
 
-## Which rules win
+## Which rules apply
 
-1. **Written rules in the repository** win over everything here — whatever the repository states about commits, in a config, a doc, a hook or a skill.
+1. **Written rules in the repository** take precedence over everything here — whatever the repository states about commits, in a config, a doc, a hook or a skill.
 2. **This standard** applies to whatever those rules leave open.
 3. **Observed history** — what `git log` shows — is evidence about rule 1, never a rule itself. History without types, or mixing two styles, means no convention was ever chosen: use this standard.
 
-When history is consistent, deliberate and different from this standard, and nothing is written down, ask the user once which wins, then write the answer into the repository's rules — [references/ADOPTING.md](references/ADOPTING.md) has the question and the paragraph to add.
+When history is consistent, deliberate and different from this standard, and nothing is written down, ask the user once which applies, then write the answer into the repository's rules — [references/ADOPTING.md](references/ADOPTING.md) has the question and the paragraph to add.
 
 Never rewrite existing commits to fit a convention. It applies from the next commit on.
 
@@ -62,7 +62,7 @@ BREAKING CHANGE: Clients must use the v2 endpoints.
 
 1. **Read the rules.** Look for a commitlint config, `CONTRIBUTING.md`, `AGENTS.md`, a commit template, a `commit-msg` hook and the repository's own skills; then read `git log --oneline -20` for the evidence. Settle which level applies to this commit.
 2. **Read the changes.** `git status --porcelain`, `git diff --staged`, `git diff`. With nothing to commit, say so and stop.
-3. **Stage one logical change.** A commit carries one logical change; when the staged set holds more, split it — [references/ATOMIC-COMMITS.md](references/ATOMIC-COMMITS.md) has the staging moves. Stage by path; `git add -p` and `git add -i` wait for a person.
+3. **Stage one logical change.** A commit carries one logical change; when the staged set holds more, split it — [references/ATOMIC-COMMITS.md](references/ATOMIC-COMMITS.md) has the staging moves. Stage by path; `git add -p` and `git add -i` are interactive and need a person at the terminal.
 4. **Write the message** from the staged diff: the type from the kind of change, the scope from the area it touches when the summary alone does not name it, the summary from what the change does.
 5. **Commit** when the user asked for a commit; when they asked only for a message, stop here. Give each paragraph its own `-m`, or write a long message to a file and commit with `-F`.
 6. **Check the result.** `git log -1 --stat` and `git status --porcelain`.

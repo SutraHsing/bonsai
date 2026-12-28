@@ -33,7 +33,7 @@ your agent session and run `/bonsai-start`.
 bonsai init    install the workflow assets into the current directory
 bonsai update  sync installed assets against .bonsai/assets.json
 bonsai task    task lifecycle: new, list, status, advance, bind
-bonsai hook    SessionStart hook: one line naming the session task, or silence
+bonsai hook    SessionStart hook: one line naming the session task, or no output
 ```
 
 ## Links

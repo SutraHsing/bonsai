@@ -5,15 +5,12 @@ A meticulous, agent-native workflow toolkit for coding agents.
 > A bonsai is shaped by careful, deliberate pruning — not by leaving it
 > overgrown and untended.
 
-Where vibe coding spells everything out in a long, unmanaged conversation and
-hopes the agent finishes from what remains in memory, Bonsai writes the
-essentials down first and runs the agent against that record.
+In vibe coding, everything the agent needs stays in a long conversation that nobody manages, and the agent is expected to finish from what is still in its context. Bonsai writes the essentials down first and runs the agent against that record.
 
 ## Workflow
 
 A task moves through four phases; the `status` in its `task.json` names the
-active one. Each phase is a skill that drives the session and delegates the
-heavy lifting to subagents.
+active one. Each phase is a skill that drives the session and delegates work to subagents.
 
 ```text
     /bonsai-start ──── establishes the session task, routes on its status
@@ -90,21 +87,11 @@ Restart your agent session and run `/bonsai-start`.
 
 ## Philosophy
 
-1. **The codebase is the spec.** No parallel doc tree to keep in sync: code that
-   reads as documentation, native comments carrying the why, and the AGENTS.md /
-   CLAUDE.md files coding agents already read as the agent-facing layer. Nothing
-   extra to maintain — so nothing drifts or rots.
-2. **Agent-native mechanisms first** — skills, subagents, AGENTS.md:
-   the portable common denominator across coding agents, not tool-specific
-   plumbing.
-3. **Hooks as seasoning, not structure** — used sparingly and kept debuggable;
-   never the backbone of the workflow.
-4. **One Go binary** — CLI and hooks alike ship as one fast, static,
-   dependency-light binary. No runtime to install, no script sprawl.
-5. **Fewer constraints as models grow** — Bonsai records what a model cannot
-   know by itself: the goal, the facts and the decisions behind a change. What
-   it tells the model about how to work stays down to the few rules the model
-   still needs, and as models improve those are the rules it drops.
+1. **The codebase is the spec.** No second set of documents to keep in sync: code that reads as documentation, comments that state the reason, and the AGENTS.md / CLAUDE.md files that coding agents already read. Nothing extra to maintain, so nothing falls out of date.
+2. **Agent-native mechanisms first** — skills, subagents, AGENTS.md: the mechanisms every coding agent supports, not mechanisms tied to one tool.
+3. **Few hooks** — a small number, each event-driven and runnable as one command by hand; none that the workflow depends on.
+4. **One Go binary** — CLI and hooks alike ship as one fast, static, dependency-light binary. No runtime to install, and no separate scripts to maintain.
+5. **Fewer constraints as models grow** — Bonsai records what a model cannot know by itself: the goal, the facts and the decisions behind a change. What it tells the model about how to work is only the few rules the model still needs, and as models improve, those are the rules it removes.
 
 ## License
 

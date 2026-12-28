@@ -1,12 +1,12 @@
 # Adopting this standard where history differs
 
-The case: the repository's rules leave these commits open, and its history is consistent and deliberate but different from this standard — no types, another prefix, another subject style. History alone decides nothing, so the choice belongs to the user, made once and then written down.
+The case: the repository's rules leave these commits open, and its history is consistent and deliberate but different from this standard — no types, another prefix, another subject style. The history alone does not settle the choice, so the user makes it once, and it is then written down.
 
 ## Ask once
 
 Put the question in one line, with both outcomes:
 
-- **Keep the existing style.** It becomes a written rule and wins over this standard from then on.
+- **Keep the existing style.** It becomes a written rule that takes precedence over this standard from then on.
 - **Adopt this standard.** New commits follow it; existing commits stay as they are.
 
 ## Write the answer down

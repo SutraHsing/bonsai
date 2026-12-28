@@ -1,12 +1,12 @@
 # Atomic commits
 
-A commit carries one logical change, so it can be reviewed, reverted and bisected on its own. This file is the detail behind step 3 of [SKILL.md](../SKILL.md): when to split, how to stage the split, and what an operation in progress means for staging.
+A commit contains one logical change, so it can be reviewed, reverted and bisected on its own. This file is the detail behind step 3 of [SKILL.md](../SKILL.md): when to split, how to stage the split, and what an operation in progress means for staging.
 
 ## When to split
 
-Split when the staged set answers more than one question — a refactor beside a behaviour change, a bug fix beside a new feature, a dependency bump beside unrelated edits. A subject line containing "and" is the usual sign.
+Split when the staged set holds more than one logical change — a refactor beside a behaviour change, a bug fix beside a new feature, a dependency version update beside unrelated edits. A subject line containing "and" is the usual sign.
 
-Spanning many files is not a reason to split: one logical change often touches several. Unrelated changes are, however small.
+Spanning many files is not a reason to split: one logical change often touches several. Unrelated changes are a reason to split, however small they are.
 
 ## How to stage a split
 
