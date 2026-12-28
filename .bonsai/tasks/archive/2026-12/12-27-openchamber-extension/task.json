@@ -1,0 +1,8 @@
+{
+  "status": "finished",
+  "title": "OpenChamber extension: persistent panel for the session's Bonsai task",
+  "base": "96acf92d5b27074a988700bf255b01ba5e4a90b9",
+  "branch": "openchamber-extension",
+  "worktree": "../bonsai-worktrees/12-27-openchamber-extension",
+  "finishedAt": "2026-12-28T09:24:13+08:00"
+}
