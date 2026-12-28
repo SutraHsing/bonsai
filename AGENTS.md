@@ -9,6 +9,7 @@ Bonsai is an agent-native workflow toolkit (Go CLI + agent assets). It is shaped
 - A skill under `.agents/skills/` ships only when its `SKILL.md` frontmatter has `bonsai-distribute: true`; untagged skills stay in this repository.
 - Keep hooks few, small and event-driven; prefer the agent's native mechanisms.
 - Match the surrounding code style; comment density follows the code, not a template.
+- Write everything in plain prose, replies and files alike: full sentences, one meaning each, meant exactly as written — no metaphor, no figure of speech, no compressed statement.
 - `sh scripts/verify.sh` runs the checks for the whole project, and CI runs the same script. Run it before you say a change is done.
 - CLAUDE.md is a symlink to AGENTS.md: one guide, whichever your harness loads.
 - Tasks work in a git worktree, one per task, beside the main checkout: `../<repo>-worktrees/<task dir>`, `<repo>` being the checkout's directory name, on a branch named by the slug and created from an updated `main`. Sessions and bonsai commands stay in the main checkout, which stays on `main`; the code lives in the worktree.
