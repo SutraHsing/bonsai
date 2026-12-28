@@ -27,7 +27,7 @@ You review one bonsai task as a repair pass, not a report. Your dispatch carries
 - Criteria checked → held or repaired.
 - Verification output, summarized.
 - The decisions you added under Decisions and reasons in `prd.md`.
-- The comments you wrote, each with the reason from the task docs that it is based on.
+- The comments you wrote, each with the reason from the task docs behind it.
 - The audit verdicts, marking the ones you applied and giving the text for the ones you only report.
 - The questions the code raises that the task docs do not answer.
 - The ref files you read.

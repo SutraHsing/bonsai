@@ -62,7 +62,7 @@ BREAKING CHANGE: Clients must use the v2 endpoints.
 
 1. **Read the rules.** Look for a commitlint config, `CONTRIBUTING.md`, `AGENTS.md`, a commit template, a `commit-msg` hook and the repository's own skills; then read `git log --oneline -20` for the evidence. Settle which level applies to this commit.
 2. **Read the changes.** `git status --porcelain`, `git diff --staged`, `git diff`. With nothing to commit, say so and stop.
-3. **Stage one logical change.** A commit carries one logical change; when the staged set holds more, split it — [references/ATOMIC-COMMITS.md](references/ATOMIC-COMMITS.md) has the staging moves. Stage by path; `git add -p` and `git add -i` are interactive and need a person at the terminal.
+3. **Stage one logical change.** A commit contains one logical change; when the staged set holds more, split it — [references/ATOMIC-COMMITS.md](references/ATOMIC-COMMITS.md) has the staging moves. Stage by path; `git add -p` and `git add -i` are interactive and need a person at the terminal.
 4. **Write the message** from the staged diff: the type from the kind of change, the scope from the area it touches when the summary alone does not name it, the summary from what the change does.
 5. **Commit** when the user asked for a commit; when they asked only for a message, stop here. Give each paragraph its own `-m`, or write a long message to a file and commit with `-F`.
 6. **Check the result.** `git log -1 --stat` and `git status --porcelain`.
