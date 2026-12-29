@@ -374,9 +374,7 @@ function taskView(task, directory) {
   );
 }
 
-// The platform badges of one task, in the order the service gives them. Each
-// badge is a button with a hover/focus tooltip holding the full session ids;
-// its clicked state is read from expandedPlatforms by the caller.
+// The platform badges of one task, in the order the service gives them.
 function platformsView(task) {
   const groups = task.platforms ?? [];
   if (groups.length === 0) return null;
@@ -411,8 +409,6 @@ function platformsView(task) {
   );
 }
 
-// One expanded platform's session ids under a task, with a Copy button per id
-// and the current panel session marked.
 function sessionGroup(group) {
   return h(
     "div",
