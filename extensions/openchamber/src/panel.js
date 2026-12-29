@@ -22,6 +22,11 @@ const context = { directory: "", sessionID: "" };
 let snapshot = null; // the last /state answer
 let failure = null; // why there is none: a string to show
 let expandedName = null;
+// The expanded platform badges, keyed by task directory and platform id joined
+// by a NUL; a task directory may contain spaces, so NUL is the separator that
+// cannot occur in a key's parts. Only in memory, cleared on context change.
+const expandedPlatforms = new Set();
+let tooltipCount = 0; // reset each render; tooltip ids only need to differ within one tree
 // The open preview's content: idle (nothing open), loading, ready, reloading
 // (showing the last content while reading the same doc again), or error.
 // key is "<task>/<name>", the doc the content belongs to: another doc or task
@@ -111,6 +116,7 @@ function refresh() {
       if (mine !== sequence) return;
       snapshot = bodyOf(result);
       failure = null;
+      settlePlatforms();
       settlePreview();
     })
     .catch((error) => {
@@ -126,6 +132,19 @@ function refresh() {
         refresh();
       }
     });
+}
+
+// After a snapshot: an expanded platform stays open while the task and
+// platform are still listed; one whose task or platform is gone folds. A
+// failed refresh is not a snapshot and leaves the set alone.
+function settlePlatforms() {
+  const present = new Set();
+  for (const task of snapshot?.tasks ?? []) {
+    for (const group of task.platforms ?? []) present.add(platformKey(task.dir, group.platform));
+  }
+  for (const key of expandedPlatforms) {
+    if (!present.has(key)) expandedPlatforms.delete(key);
+  }
 }
 
 // After a snapshot: an open preview stays open while its doc is still listed,
@@ -182,6 +201,7 @@ function setContext(directory, sessionID) {
   snapshot = null;
   failure = null;
   expandedName = null;
+  expandedPlatforms.clear();
   settlePreview();
   if (inFlight) pending = true;
   else refresh();
@@ -190,6 +210,15 @@ function setContext(directory, sessionID) {
 function toggle(name) {
   expandedName = expandedName === name ? null : name;
   settlePreview();
+  render();
+}
+
+const platformKey = (dir, platform) => `${dir}\0${platform}`;
+
+function togglePlatform(dir, platform) {
+  const key = platformKey(dir, platform);
+  if (expandedPlatforms.has(key)) expandedPlatforms.delete(key);
+  else expandedPlatforms.add(key);
   render();
 }
 
@@ -345,6 +374,70 @@ function taskView(task, directory) {
   );
 }
 
+// The platform badges of one task, in the order the service gives them. Each
+// badge is a button with a hover/focus tooltip holding the full session ids;
+// its clicked state is read from expandedPlatforms by the caller.
+function platformsView(task) {
+  const groups = task.platforms ?? [];
+  if (groups.length === 0) return null;
+  return h(
+    "span",
+    { class: "platforms" },
+    groups.map((group) => {
+      const open = expandedPlatforms.has(platformKey(task.dir, group.platform));
+      const tooltipId = `platform-tip-${++tooltipCount}`;
+      const count = group.sessions.length;
+      return h(
+        "span",
+        { class: "platform-wrap" },
+        h(
+          "button",
+          {
+            class: "platform",
+            type: "button",
+            "aria-expanded": open ? "true" : "false",
+            "aria-describedby": tooltipId,
+            onClick: () => togglePlatform(task.dir, group.platform),
+          },
+          count > 1 ? `${group.label} ×${count}` : group.label,
+        ),
+        h(
+          "span",
+          { class: "tooltip", role: "tooltip", id: tooltipId },
+          group.sessions.map((session) => session.id).join("\n"),
+        ),
+      );
+    }),
+  );
+}
+
+// One expanded platform's session ids under a task, with a Copy button per id
+// and the current panel session marked.
+function sessionGroup(group) {
+  return h(
+    "div",
+    { class: "session-group" },
+    h("span", { class: "session-platform" }, group.label),
+    h(
+      "ul",
+      { class: "sessions", "aria-label": `${group.label} sessions` },
+      group.sessions.map((session) =>
+        h(
+          "li",
+          { class: "session" },
+          h("code", { class: "session-id" }, session.id),
+          session.current ? h("span", { class: "session-current" }, "this session") : null,
+          h(
+            "button",
+            { class: copied?.path === session.id ? "small copied" : "small", type: "button", onClick: () => copy(session.id) },
+            copied?.path === session.id ? copied.label : "Copy",
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 function tasksView(tasks) {
   return h(
     "section",
@@ -354,14 +447,24 @@ function tasksView(tasks) {
       ? h(
           "ul",
           { class: "tasks" },
-          tasks.map((task) =>
-            h(
+          tasks.map((task) => {
+            const expanded = (task.platforms ?? []).filter((group) =>
+              expandedPlatforms.has(platformKey(task.dir, group.platform)),
+            );
+            return h(
               "li",
               { class: task.bound ? "bound" : null },
-              h("div", { class: "task-head" }, h("span", { class: "dir" }, task.dir), h("span", { class: "status" }, task.status || "—")),
+              h(
+                "div",
+                { class: "task-head" },
+                h("span", { class: "dir" }, task.dir),
+                h("span", { class: "status" }, task.status || "—"),
+                platformsView(task),
+              ),
               h("span", { class: "title" }, task.title || ""),
-            ),
-          ),
+              expanded.map(sessionGroup),
+            );
+          }),
         )
       : h("p", { class: "note" }, "No unfinished tasks."),
   );
@@ -403,6 +506,7 @@ function unboundView() {
 }
 
 function render() {
+  tooltipCount = 0;
   root.replaceChildren(view());
 }
 

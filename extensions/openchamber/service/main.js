@@ -206,8 +206,43 @@ var SESSION_ID = /^[A-Za-z0-9_-]{1,128}$/;
 function validSessionID(id) {
   return typeof id === "string" && SESSION_ID.test(id);
 }
+var PLATFORMS = [
+  { id: "claude", label: "Claude Code" },
+  { id: "opencode", label: "OpenCode" },
+  { id: "zcode", label: "ZCode" },
+  { id: "mcode", label: "MCode" },
+  { id: "workbuddy", label: "WorkBuddy" },
+  { id: "unknown", label: "Unknown" }
+];
 function bindingNames(id) {
-  return [`opencode-${id}.json`, `${id}.json`, `zcode-${id}.json`, `claude-${id}.json`, `mcode-${id}.json`];
+  return [
+    `opencode-${id}.json`,
+    `${id}.json`,
+    `zcode-${id}.json`,
+    `claude-${id}.json`,
+    `mcode-${id}.json`,
+    `workbuddy-${id}.json`
+  ];
+}
+function parseBindingFile(name) {
+  if (typeof name !== "string" || !name.endsWith(".json")) {
+    return null;
+  }
+  const stem = name.slice(0, -".json".length);
+  if (stem === "") {
+    return null;
+  }
+  for (const { id: platform } of PLATFORMS) {
+    if (platform === "unknown") continue;
+    const prefix = `${platform}-`;
+    if (stem.startsWith(prefix)) {
+      const id = stem.slice(prefix.length);
+      if (validSessionID(id)) {
+        return { platform, id };
+      }
+    }
+  }
+  return validSessionID(stem) ? { platform: "unknown", id: stem } : null;
 }
 function plainTaskDir(name) {
   if (typeof name !== "string" || name === "" || name === "." || name === ".." || name === "archive") {
@@ -251,23 +286,74 @@ function parseTask(text) {
 function isUnfinished(task) {
   return task !== null && task.status !== "finished";
 }
+function firstRecord(id, readRecord) {
+  for (const name of bindingNames(id)) {
+    const text = readRecord(name);
+    if (typeof text === "string") {
+      return { name, text };
+    }
+  }
+  return null;
+}
 function resolveBinding(sessionID, readRecord, readTask) {
   if (!validSessionID(sessionID)) {
     return null;
   }
-  for (const name of bindingNames(sessionID)) {
-    const text = readRecord(name);
-    if (typeof text !== "string") {
-      continue;
-    }
-    const record = parseBinding(text);
-    if (record === null || !plainTaskDir(record.task)) {
-      return null;
-    }
-    const task = readTask(record.task);
-    return isUnfinished(task) ? { dir: record.task, task } : null;
+  const first = firstRecord(sessionID, readRecord);
+  if (first === null) {
+    return null;
   }
-  return null;
+  const record = parseBinding(first.text);
+  if (record === null || !plainTaskDir(record.task)) {
+    return null;
+  }
+  const task = readTask(record.task);
+  return isUnfinished(task) ? { dir: record.task, task } : null;
+}
+function groupBindings(names, readRecord, readTask, sessionID) {
+  const ids = /* @__PURE__ */ new Set();
+  for (const name of names) {
+    const file = parseBindingFile(name);
+    if (file !== null) ids.add(file.id);
+  }
+  const byTask = /* @__PURE__ */ new Map();
+  for (const id of ids) {
+    const first = firstRecord(id, readRecord);
+    if (first === null) continue;
+    const record = parseBinding(first.text);
+    if (record === null || !plainTaskDir(record.task)) continue;
+    const task = readTask(record.task);
+    if (!isUnfinished(task)) continue;
+    const file = parseBindingFile(first.name);
+    const platform = file === null ? "unknown" : file.platform;
+    let platforms = byTask.get(record.task);
+    if (platforms === void 0) {
+      platforms = /* @__PURE__ */ new Map();
+      byTask.set(record.task, platforms);
+    }
+    let sessions = platforms.get(platform);
+    if (sessions === void 0) {
+      sessions = [];
+      platforms.set(platform, sessions);
+    }
+    sessions.push(id);
+  }
+  const grouped = /* @__PURE__ */ new Map();
+  for (const [task, platforms] of byTask) {
+    const listed = [];
+    for (const { id: platform, label } of PLATFORMS) {
+      const sessions = platforms.get(platform);
+      if (sessions === void 0) continue;
+      sessions.sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
+      listed.push({
+        platform,
+        label,
+        sessions: sessions.map((id) => ({ id, current: id === sessionID }))
+      });
+    }
+    grouped.set(task, listed);
+  }
+  return grouped;
 }
 function artifactPath(dir, name) {
   return `.bonsai/tasks/${dir}/${name}`;
@@ -298,22 +384,31 @@ function stat(file) {
 var isDirectory = (file) => stat(file)?.isDirectory() === true;
 var isFile = (file) => stat(file)?.isFile() === true;
 var byName = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b));
-function listTasks(tasksDir, boundDir) {
+function listTasks(tasksDir) {
   let entries;
   try {
     entries = readdirSync(tasksDir, { withFileTypes: true });
   } catch {
-    return [];
+    return { tasks: [], parsed: /* @__PURE__ */ new Map() };
   }
   const dirs = entries.filter((entry) => entry.isDirectory() && entry.name !== "archive").map((entry) => entry.name).sort(byName);
   const tasks = [];
+  const parsed = /* @__PURE__ */ new Map();
   for (const dir of dirs) {
     const task = parseTask(readText(path.join(tasksDir, dir, "task.json")));
+    if (task !== null) parsed.set(dir, task);
     if (isUnfinished(task)) {
-      tasks.push({ dir, title: task.title, status: task.status, bound: dir === boundDir });
+      tasks.push({ dir, task });
     }
   }
-  return tasks;
+  return { tasks, parsed };
+}
+function listRecordFiles(sessionsDir) {
+  try {
+    return readdirSync(sessionsDir, { withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => entry.name);
+  } catch {
+    return [];
+  }
 }
 function readState(directory, sessionID) {
   const bonsai = path.join(directory, ".bonsai");
@@ -328,7 +423,21 @@ function readState(directory, sessionID) {
     (name) => readText(path.join(sessions, name)),
     (dir2) => parseTask(readText(path.join(tasksDir, dir2, "task.json")))
   );
-  const tasks = listTasks(tasksDir, binding?.dir ?? null);
+  const { tasks: listed, parsed } = listTasks(tasksDir);
+  const bindings = groupBindings(
+    listRecordFiles(sessions),
+    (name) => readText(path.join(sessions, name)),
+    (dir2) => parsed.get(dir2) ?? null,
+    sessionID
+  );
+  const boundDir = binding?.dir ?? null;
+  const tasks = listed.map(({ dir: dir2, task: task2 }) => ({
+    dir: dir2,
+    title: task2.title,
+    status: task2.status,
+    bound: dir2 === boundDir,
+    platforms: bindings.get(dir2) ?? []
+  }));
   if (binding === null) {
     return { ...snapshot, tasks };
   }

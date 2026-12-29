@@ -7050,6 +7050,8 @@
   var snapshot = null;
   var failure = null;
   var expandedName = null;
+  var expandedPlatforms = /* @__PURE__ */ new Set();
+  var tooltipCount = 0;
   var preview = { status: "idle", sequence: 0, key: null, content: "", note: "" };
   var copied = null;
   var copiedTimer = null;
@@ -7113,6 +7115,7 @@
       if (mine !== sequence) return;
       snapshot = bodyOf(result);
       failure = null;
+      settlePlatforms();
       settlePreview();
     }).catch((error2) => {
       if (mine !== sequence) return;
@@ -7126,6 +7129,15 @@
         refresh();
       }
     });
+  }
+  function settlePlatforms() {
+    const present = /* @__PURE__ */ new Set();
+    for (const task of snapshot?.tasks ?? []) {
+      for (const group of task.platforms ?? []) present.add(platformKey(task.dir, group.platform));
+    }
+    for (const key of expandedPlatforms) {
+      if (!present.has(key)) expandedPlatforms.delete(key);
+    }
   }
   function settlePreview() {
     const artifacts = snapshot?.task?.artifacts ?? [];
@@ -7170,6 +7182,7 @@
     snapshot = null;
     failure = null;
     expandedName = null;
+    expandedPlatforms.clear();
     settlePreview();
     if (inFlight) pending = true;
     else refresh();
@@ -7177,6 +7190,13 @@
   function toggle(name) {
     expandedName = expandedName === name ? null : name;
     settlePreview();
+    render();
+  }
+  var platformKey = (dir, platform) => `${dir}\0${platform}`;
+  function togglePlatform(dir, platform) {
+    const key = platformKey(dir, platform);
+    if (expandedPlatforms.has(key)) expandedPlatforms.delete(key);
+    else expandedPlatforms.add(key);
     render();
   }
   function copy(path) {
@@ -7312,6 +7332,63 @@
       task.artifacts.length > 0 ? h("ul", { class: "artifacts" }, task.artifacts.map(artifactItem)) : h("p", { class: "note" }, "No task docs yet.")
     );
   }
+  function platformsView(task) {
+    const groups = task.platforms ?? [];
+    if (groups.length === 0) return null;
+    return h(
+      "span",
+      { class: "platforms" },
+      groups.map((group) => {
+        const open = expandedPlatforms.has(platformKey(task.dir, group.platform));
+        const tooltipId = `platform-tip-${++tooltipCount}`;
+        const count = group.sessions.length;
+        return h(
+          "span",
+          { class: "platform-wrap" },
+          h(
+            "button",
+            {
+              class: "platform",
+              type: "button",
+              "aria-expanded": open ? "true" : "false",
+              "aria-describedby": tooltipId,
+              onClick: () => togglePlatform(task.dir, group.platform)
+            },
+            count > 1 ? `${group.label} \xD7${count}` : group.label
+          ),
+          h(
+            "span",
+            { class: "tooltip", role: "tooltip", id: tooltipId },
+            group.sessions.map((session) => session.id).join("\n")
+          )
+        );
+      })
+    );
+  }
+  function sessionGroup(group) {
+    return h(
+      "div",
+      { class: "session-group" },
+      h("span", { class: "session-platform" }, group.label),
+      h(
+        "ul",
+        { class: "sessions", "aria-label": `${group.label} sessions` },
+        group.sessions.map(
+          (session) => h(
+            "li",
+            { class: "session" },
+            h("code", { class: "session-id" }, session.id),
+            session.current ? h("span", { class: "session-current" }, "this session") : null,
+            h(
+              "button",
+              { class: copied?.path === session.id ? "small copied" : "small", type: "button", onClick: () => copy(session.id) },
+              copied?.path === session.id ? copied.label : "Copy"
+            )
+          )
+        )
+      )
+    );
+  }
   function tasksView(tasks) {
     return h(
       "section",
@@ -7320,14 +7397,24 @@
       tasks.length > 0 ? h(
         "ul",
         { class: "tasks" },
-        tasks.map(
-          (task) => h(
+        tasks.map((task) => {
+          const expanded = (task.platforms ?? []).filter(
+            (group) => expandedPlatforms.has(platformKey(task.dir, group.platform))
+          );
+          return h(
             "li",
             { class: task.bound ? "bound" : null },
-            h("div", { class: "task-head" }, h("span", { class: "dir" }, task.dir), h("span", { class: "status" }, task.status || "\u2014")),
-            h("span", { class: "title" }, task.title || "")
-          )
-        )
+            h(
+              "div",
+              { class: "task-head" },
+              h("span", { class: "dir" }, task.dir),
+              h("span", { class: "status" }, task.status || "\u2014"),
+              platformsView(task)
+            ),
+            h("span", { class: "title" }, task.title || ""),
+            expanded.map(sessionGroup)
+          );
+        })
       ) : h("p", { class: "note" }, "No unfinished tasks.")
     );
   }
@@ -7365,6 +7452,7 @@
     );
   }
   function render() {
+    tooltipCount = 0;
     root.replaceChildren(view());
   }
   host.onReady((ready) => {

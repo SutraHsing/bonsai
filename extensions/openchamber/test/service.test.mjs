@@ -235,9 +235,19 @@ test("service", { timeout: 120_000 }, async (t) => {
   const artifact = (params) => call(port, "/artifact", { params });
   const demo = path.join(root, ".bonsai", "tasks", "12-27-demo");
   const sessions = path.join(root, ".bonsai", ".runtime", "sessions");
-  const unfinished = (bound, status = "coding") => [
-    { dir: "12-27-demo", title: "Demo task", status, bound },
-    { dir: "12-27-other", title: "Other task", status: "reviewing", bound: false },
+  const sessionEntry = (id, current = false) => ({ id, current });
+  const platformGroup = (platform, label, sessions) => ({ platform, label, sessions });
+  const demoPlatforms = (current = "") => [
+    platformGroup("opencode", "OpenCode", [sessionEntry("ses_ok", current === "ses_ok")]),
+    platformGroup("zcode", "ZCode", [sessionEntry("ses_zcode", current === "ses_zcode")]),
+    platformGroup("unknown", "Unknown", [sessionEntry("ses_plain", current === "ses_plain")]),
+  ];
+  const otherPlatforms = (current = "") => [
+    platformGroup("opencode", "OpenCode", [sessionEntry("ses_precedence", current === "ses_precedence")]),
+  ];
+  const unfinished = (bound, status = "coding", current = "") => [
+    { dir: "12-27-demo", title: "Demo task", status, bound, platforms: demoPlatforms(current) },
+    { dir: "12-27-other", title: "Other task", status: "reviewing", bound: false, platforms: otherPlatforms(current) },
   ];
 
   await t.test("/health needs the bearer token", async () => {
@@ -270,7 +280,7 @@ test("service", { timeout: 120_000 }, async (t) => {
           { name: "implement.md", path: ".bonsai/tasks/12-27-demo/implement.md" },
         ],
       },
-      tasks: unfinished(true),
+      tasks: unfinished(true, "coding", "ses_ok"),
     });
   });
 
@@ -292,9 +302,14 @@ test("service", { timeout: 120_000 }, async (t) => {
         artifacts: [],
       });
       assert.deepEqual(bound.tasks, [
-        { dir: "12-27-demo", title: "Demo task", status: "coding", bound: false },
-        { dir: "12-27-other", title: "Other task", status: "reviewing", bound: false },
-        { dir: "12-27-plan", title: "Plan task", status: "planning", bound: true },
+        ...unfinished(false, "coding", "ses_plan"),
+        {
+          dir: "12-27-plan",
+          title: "Plan task",
+          status: "planning",
+          bound: true,
+          platforms: [platformGroup("opencode", "OpenCode", [sessionEntry("ses_plan", true)])],
+        },
       ]);
     } finally {
       rmSync(path.join(sessions, "opencode-ses_plan.json"));
@@ -332,7 +347,7 @@ test("service", { timeout: 120_000 }, async (t) => {
     assert.deepEqual((await state(query({ sessionID: "ses_precedence" }))).binding, { task: "12-27-other" });
     assert.deepEqual((await state(query({ sessionID: "ses_plain" }))).binding, { task: "12-27-demo" });
     assert.deepEqual((await state(query({ sessionID: "ses_zcode" }))).binding, { task: "12-27-demo" });
-    assert.deepEqual((await state(query({ sessionID: "ses_zcode" }))).tasks, unfinished(true));
+    assert.deepEqual((await state(query({ sessionID: "ses_zcode" }))).tasks, unfinished(true, "coding", "ses_zcode"));
   });
 
   await t.test("/state: a project without .bonsai, or a directory that is not there", async () => {
@@ -468,7 +483,7 @@ test("service", { timeout: 120_000 }, async (t) => {
     );
     const snapshot = await state(query({ sessionID: "ses_ok" }));
     assert.equal(snapshot.task.status, "reviewing");
-    assert.deepEqual(snapshot.tasks, unfinished(true, "reviewing"));
+    assert.deepEqual(snapshot.tasks, unfinished(true, "reviewing", "ses_ok"));
   });
 
   await t.test("a task doc added, rewritten, and removed is emitted each time", async () => {
@@ -497,9 +512,15 @@ test("service", { timeout: 120_000 }, async (t) => {
   await t.test("a binding record written and removed is emitted, and the binding follows", async () => {
     await expectEmit(() => write(path.join(sessions, "opencode-ses_new.json"), json({ task: "12-27-new" })));
     assert.deepEqual((await state(query({ sessionID: "ses_new" }))).binding, { task: "12-27-new" });
-    assert.equal((await state(query({ sessionID: "ses_new" }))).tasks.find((task) => task.dir === "12-27-new").bound, true);
+    const bound = (await state(query({ sessionID: "ses_new" }))).tasks.find((task) => task.dir === "12-27-new");
+    assert.equal(bound.bound, true);
+    assert.deepEqual(bound.platforms, [platformGroup("opencode", "OpenCode", [sessionEntry("ses_new", true)])]);
     await expectEmit(() => rmSync(path.join(sessions, "opencode-ses_new.json")));
     assert.equal((await state(query({ sessionID: "ses_new" }))).binding, null);
+    assert.deepEqual(
+      (await state(query({ sessionID: "ses_new" }))).tasks.find((task) => task.dir === "12-27-new").platforms,
+      [],
+    );
   });
 
   await t.test("finishing a task — archived and unbound — is emitted once the move is done", async () => {
@@ -553,7 +574,7 @@ test("service", { timeout: 120_000 }, async (t) => {
     await expectEmit(() => write(path.join(late, ".bonsai", "tasks", "12-27-late", "task.json"), json({ status: "planning", title: "Late" })), late);
     const snapshot = await state({ directory: late, sessionID: "ses_late" });
     assert.equal(snapshot.project, true);
-    assert.deepEqual(snapshot.tasks, [{ dir: "12-27-late", title: "Late", status: "planning", bound: false }]);
+    assert.deepEqual(snapshot.tasks, [{ dir: "12-27-late", title: "Late", status: "planning", bound: false, platforms: [] }]);
     await expectEmit(() => write(path.join(late, ".bonsai", ".runtime", "sessions", "opencode-ses_late.json"), json({ task: "12-27-late" })), late);
     assert.deepEqual((await state({ directory: late, sessionID: "ses_late" })).binding, { task: "12-27-late" });
   });
@@ -600,7 +621,9 @@ test("service", { timeout: 120_000 }, async (t) => {
     // to the watchers being set up again, not taken down for good.
     await emit(() => write(path.join(demoDir, "task.json"), json({ status: "coding", title: "Demo task" })));
     await emit(() => write(path.join(demoDir, "task.json"), json({ status: "reviewing", title: "Demo task" })));
-    assert.deepEqual((await fallbackState()).tasks, [{ dir: "12-27-demo", title: "Demo task", status: "reviewing", bound: false }]);
+    assert.deepEqual((await fallbackState()).tasks, [
+      { dir: "12-27-demo", title: "Demo task", status: "reviewing", bound: false, platforms: [] },
+    ]);
 
     // A task directory that appears is watched from then on: a change to its
     // task.json later is heard.
@@ -621,5 +644,133 @@ test("service", { timeout: 120_000 }, async (t) => {
     assert.deepEqual((await fallbackState({ sessionID: "ses_fallback" })).binding, { task: "12-27-new" });
 
     for (const received of fallbackHost.calls) assert.deepEqual(received.input, { topic: "bonsai/changed", data: { directory: fallbackRoot } });
+  });
+
+  // --- platform badges ----------------------------------------------------
+
+  await t.test("/state: platforms group bound sessions in fixed order, count repeats, mark current, and ignore record-shaped directories", async () => {
+    const multi = mkdtempSync(path.join(os.tmpdir(), "bonsai-openchamber-platforms-"));
+    cleanups.push(() => rmSync(multi, { recursive: true, force: true }));
+    const multiTasks = path.join(multi, ".bonsai", "tasks");
+    const multiSessions = path.join(multi, ".bonsai", ".runtime", "sessions");
+    write(path.join(multiTasks, "12-27-multi", "task.json"), json({ status: "coding", title: "Multi task" }));
+    write(path.join(multiTasks, "12-27-other", "task.json"), json({ status: "planning", title: "Other task" }));
+    write(path.join(multiTasks, "12-27-done", "task.json"), json({ status: "finished", title: "Done task" }));
+    write(path.join(multiTasks, "12-27-broken", "task.json"), "{ not json\n");
+    write(path.join(multiSessions, "opencode-op2.json"), json({ task: "12-27-multi" }));
+    write(path.join(multiSessions, "opencode-op1.json"), json({ task: "12-27-multi" }));
+    write(path.join(multiSessions, "op1.json"), json({ task: "12-27-other" }));
+    write(path.join(multiSessions, "claude-cl-1.json"), json({ task: "12-27-multi" }));
+    write(path.join(multiSessions, "zcode-z-1.json"), json({ task: "12-27-multi" }));
+    write(path.join(multiSessions, "mcode-m-1.json"), json({ task: "12-27-multi" }));
+    write(path.join(multiSessions, "workbuddy-wb-1.json"), json({ task: "12-27-multi" }));
+    write(path.join(multiSessions, "ses_anon-2.json"), json({ task: "12-27-multi" }));
+    write(path.join(multiSessions, "opencode-other.json"), json({ task: "12-27-other" }));
+    write(path.join(multiSessions, "opencode-bad.json"), "{ not json\n");
+    write(path.join(multiSessions, "bad.json"), json({ task: "12-27-multi" }));
+    write(path.join(multiSessions, "opencode-stale.json"), json({ task: "12-27-gone" }));
+    write(path.join(multiSessions, "stale.json"), json({ task: "12-27-multi" }));
+    write(path.join(multiSessions, "opencode-done.json"), json({ task: "12-27-done" }));
+    write(path.join(multiSessions, "done.json"), json({ task: "12-27-multi" }));
+    write(path.join(multiSessions, "opencode-brokentask.json"), json({ task: "12-27-broken" }));
+    mkdirSync(path.join(multiSessions, "foo.json"));
+    mkdirSync(path.join(multiSessions, "ses_dir.json"));
+
+    const before = tree(multi);
+    const snapshot = await state({ directory: multi, sessionID: "op1" });
+    assert.equal(snapshot.project, true);
+    assert.deepEqual(snapshot.binding, { task: "12-27-multi" });
+    assert.deepEqual(snapshot.tasks, [
+      {
+        dir: "12-27-multi",
+        title: "Multi task",
+        status: "coding",
+        bound: true,
+        platforms: [
+          platformGroup("claude", "Claude Code", [sessionEntry("cl-1")]),
+          platformGroup("opencode", "OpenCode", [sessionEntry("op1", true), sessionEntry("op2")]),
+          platformGroup("zcode", "ZCode", [sessionEntry("z-1")]),
+          platformGroup("mcode", "MCode", [sessionEntry("m-1")]),
+          platformGroup("workbuddy", "WorkBuddy", [sessionEntry("wb-1")]),
+          platformGroup("unknown", "Unknown", [sessionEntry("ses_anon-2")]),
+        ],
+      },
+      {
+        dir: "12-27-other",
+        title: "Other task",
+        status: "planning",
+        bound: false,
+        platforms: [platformGroup("opencode", "OpenCode", [sessionEntry("other")])],
+      },
+    ]);
+    const anonymous = await state({ directory: multi, sessionID: "" });
+    assert.equal(anonymous.binding, null);
+    assert.equal(anonymous.task, null);
+    assert.deepEqual(
+      anonymous.tasks[0].platforms.find((group) => group.platform === "opencode").sessions,
+      [sessionEntry("op1"), sessionEntry("op2")],
+    );
+    assert.deepEqual(tree(multi), before);
+  });
+
+  await t.test("binding records added, changed, and removed are emitted and /state platforms follow", async () => {
+    const recordRoot = mkdtempSync(path.join(os.tmpdir(), "bonsai-openchamber-records-"));
+    cleanups.push(() => rmSync(recordRoot, { recursive: true, force: true }));
+    const recTasks = path.join(recordRoot, ".bonsai", "tasks");
+    const recSessions = path.join(recordRoot, ".bonsai", ".runtime", "sessions");
+    write(path.join(recTasks, "12-27-rec", "task.json"), json({ status: "planning", title: "Rec" }));
+    write(path.join(recTasks, "12-27-rec2", "task.json"), json({ status: "coding", title: "Rec two" }));
+    const recState = (sessionID) => state({ directory: recordRoot, sessionID });
+    const emptyRecTasks = [
+      { dir: "12-27-rec", title: "Rec", status: "planning", bound: false, platforms: [] },
+      { dir: "12-27-rec2", title: "Rec two", status: "coding", bound: false, platforms: [] },
+    ];
+    assert.deepEqual((await recState("ses_r1")).tasks, emptyRecTasks);
+
+    await expectEmit(() => write(path.join(recSessions, "opencode-ses_r1.json"), json({ task: "12-27-rec" })), recordRoot);
+    assert.deepEqual((await recState("ses_r1")).tasks, [
+      {
+        dir: "12-27-rec",
+        title: "Rec",
+        status: "planning",
+        bound: true,
+        platforms: [platformGroup("opencode", "OpenCode", [sessionEntry("ses_r1", true)])],
+      },
+      emptyRecTasks[1],
+    ]);
+
+    await expectEmit(() => write(path.join(recSessions, "zcode-ses_r2.json"), json({ task: "12-27-rec" })), recordRoot);
+    assert.deepEqual((await recState("ses_r1")).tasks[0].platforms, [
+      platformGroup("opencode", "OpenCode", [sessionEntry("ses_r1", true)]),
+      platformGroup("zcode", "ZCode", [sessionEntry("ses_r2")]),
+    ]);
+
+    await expectEmit(() => write(path.join(recSessions, "opencode-ses_r1.json"), json({ task: "12-27-rec2" })), recordRoot);
+    const moved = await recState("ses_r1");
+    assert.deepEqual(moved.binding, { task: "12-27-rec2" });
+    assert.deepEqual(moved.tasks, [
+      {
+        dir: "12-27-rec",
+        title: "Rec",
+        status: "planning",
+        bound: false,
+        platforms: [platformGroup("zcode", "ZCode", [sessionEntry("ses_r2")])],
+      },
+      {
+        dir: "12-27-rec2",
+        title: "Rec two",
+        status: "coding",
+        bound: true,
+        platforms: [platformGroup("opencode", "OpenCode", [sessionEntry("ses_r1", true)])],
+      },
+    ]);
+
+    await expectEmit(() => rmSync(path.join(recSessions, "zcode-ses_r2.json")), recordRoot);
+    assert.deepEqual((await recState("ses_r1")).tasks[0].platforms, []);
+
+    await expectEmit(() => rmSync(path.join(recSessions, "opencode-ses_r1.json")), recordRoot);
+    const unbound = await recState("ses_r1");
+    assert.equal(unbound.binding, null);
+    assert.deepEqual(unbound.tasks.map((task) => task.platforms), [[], []]);
   });
 });

@@ -56,28 +56,44 @@ const byName = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b));
 
 // The unfinished tasks directly under tasks/, by directory name in byte order,
 // skipping the archive and anything that is not a directory as Bonsai's own
-// list does (internal/task/store.go, List). Unlike List, a broken task.json is
-// skipped here rather than failing the whole list, and a missing tasks
-// directory reads as no tasks.
-function listTasks(tasksDir, boundDir) {
+// list does (internal/task/store.go, List). parsed maps every readable task
+// directory to its parsed task, for the binding scan. Unlike List, a broken
+// task.json is skipped here rather than failing the whole list, and a missing
+// tasks directory reads as no tasks.
+function listTasks(tasksDir) {
   let entries;
   try {
     entries = readdirSync(tasksDir, { withFileTypes: true });
   } catch {
-    return [];
+    return { tasks: [], parsed: new Map() };
   }
   const dirs = entries
     .filter((entry) => entry.isDirectory() && entry.name !== "archive")
     .map((entry) => entry.name)
     .sort(byName);
   const tasks = [];
+  const parsed = new Map();
   for (const dir of dirs) {
     const task = state.parseTask(readText(path.join(tasksDir, dir, "task.json")));
+    if (task !== null) parsed.set(dir, task);
     if (state.isUnfinished(task)) {
-      tasks.push({ dir, title: task.title, status: task.status, bound: dir === boundDir });
+      tasks.push({ dir, task });
     }
   }
-  return tasks;
+  return { tasks, parsed };
+}
+
+// The names of the regular files in the sessions directory; a missing or
+// unreadable directory has none. A directory that merely looks like a record
+// (foo.json) is not one, so only entries that are files are offered.
+function listRecordFiles(sessionsDir) {
+  try {
+    return readdirSync(sessionsDir, { withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => entry.name);
+  } catch {
+    return [];
+  }
 }
 
 // The /state snapshot, computed from the disk as it is now — nothing is kept
@@ -95,7 +111,21 @@ function readState(directory, sessionID) {
     (name) => readText(path.join(sessions, name)),
     (dir) => state.parseTask(readText(path.join(tasksDir, dir, "task.json"))),
   );
-  const tasks = listTasks(tasksDir, binding?.dir ?? null);
+  const { tasks: listed, parsed } = listTasks(tasksDir);
+  const bindings = state.groupBindings(
+    listRecordFiles(sessions),
+    (name) => readText(path.join(sessions, name)),
+    (dir) => parsed.get(dir) ?? null,
+    sessionID,
+  );
+  const boundDir = binding?.dir ?? null;
+  const tasks = listed.map(({ dir, task }) => ({
+    dir,
+    title: task.title,
+    status: task.status,
+    bound: dir === boundDir,
+    platforms: bindings.get(dir) ?? [],
+  }));
   if (binding === null) {
     return { ...snapshot, tasks };
   }

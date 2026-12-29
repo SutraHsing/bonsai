@@ -2,12 +2,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   ARTIFACT_NAMES,
+  PLATFORMS,
   STAGES,
   artifactPath,
   bindingNames,
+  groupBindings,
   isUnfinished,
   listArtifacts,
   parseBinding,
+  parseBindingFile,
   parseTask,
   plainTaskDir,
   resolveBinding,
@@ -25,14 +28,68 @@ test("session ids: 1 to 128 letters, digits, underscores, hyphens", () => {
   }
 });
 
-test("binding candidates: opencode-<id>.json first, then the other four names", () => {
+test("binding candidates: opencode-<id>.json first, then bare, zcode, claude, mcode, workbuddy", () => {
   assert.deepEqual(bindingNames("ses_1"), [
     "opencode-ses_1.json",
     "ses_1.json",
     "zcode-ses_1.json",
     "claude-ses_1.json",
     "mcode-ses_1.json",
+    "workbuddy-ses_1.json",
   ]);
+});
+
+test("platforms: the fixed display order and labels", () => {
+  assert.deepEqual(PLATFORMS, [
+    { id: "claude", label: "Claude Code" },
+    { id: "opencode", label: "OpenCode" },
+    { id: "zcode", label: "ZCode" },
+    { id: "mcode", label: "MCode" },
+    { id: "workbuddy", label: "WorkBuddy" },
+    { id: "unknown", label: "Unknown" },
+  ]);
+});
+
+test("parseBindingFile: known prefixes carry the platform and the rest is the session id", () => {
+  assert.deepEqual(parseBindingFile("claude-cl-1.json"), { platform: "claude", id: "cl-1" });
+  assert.deepEqual(parseBindingFile("opencode-ses_abc-123.json"), { platform: "opencode", id: "ses_abc-123" });
+  assert.deepEqual(parseBindingFile("zcode-z-9.json"), { platform: "zcode", id: "z-9" });
+  assert.deepEqual(parseBindingFile("mcode-m-1.json"), { platform: "mcode", id: "m-1" });
+  assert.deepEqual(parseBindingFile("workbuddy-wb_2.json"), { platform: "workbuddy", id: "wb_2" });
+});
+
+test("parseBindingFile: no known prefix is Unknown, and a known prefix wins over the whole stem", () => {
+  assert.deepEqual(parseBindingFile("ses_plain.json"), { platform: "unknown", id: "ses_plain" });
+  assert.deepEqual(parseBindingFile("abc-def.json"), { platform: "unknown", id: "abc-def" });
+  assert.deepEqual(parseBindingFile("zcode-sess_x.json"), { platform: "zcode", id: "sess_x" });
+  assert.deepEqual(parseBindingFile("claude-x.json"), { platform: "claude", id: "x" });
+  assert.deepEqual(parseBindingFile("claudex.json"), { platform: "unknown", id: "claudex" });
+});
+
+test("parseBindingFile: a known prefix with an empty or illegal remainder falls back to an unprefixed id", () => {
+  assert.deepEqual(parseBindingFile("claude-.json"), { platform: "unknown", id: "claude-" });
+  assert.deepEqual(parseBindingFile("workbuddy-.json"), { platform: "unknown", id: "workbuddy-" });
+  assert.equal(parseBindingFile(`mcode-${"a".repeat(129)}.json`), null);
+});
+
+test("parseBindingFile: non-json, illegal ids, and an empty stem are ignored", () => {
+  for (const bad of [
+    ".json",
+    "ses_plain.txt",
+    "ses_plain.json.bak",
+    "ses space.json",
+    "ses.abc.json",
+    "ses/slash.json",
+    `${"a".repeat(129)}.json`,
+    "claude-a b.json",
+    "",
+    "..json",
+    null,
+    undefined,
+    7,
+  ]) {
+    assert.equal(parseBindingFile(bad), null, String(bad));
+  }
 });
 
 test("plainTaskDir: one path element, not empty, dot, dot-dot, or the archive", () => {
@@ -152,7 +209,17 @@ test("resolveBinding: a record under a later candidate is found", () => {
 
   const mcode = fixture({ records: { "mcode-ses_d.json": '{"task":"demo"}' }, tasks: { demo } });
   assert.equal(resolveBinding("ses_d", mcode.readRecord, mcode.readTask).dir, "demo");
-  assert.deepEqual(mcode.reads.records, bindingNames("ses_d"));
+  assert.deepEqual(mcode.reads.records, [
+    "opencode-ses_d.json",
+    "ses_d.json",
+    "zcode-ses_d.json",
+    "claude-ses_d.json",
+    "mcode-ses_d.json",
+  ]);
+
+  const workbuddy = fixture({ records: { "workbuddy-ses_w.json": '{"task":"demo"}' }, tasks: { demo } });
+  assert.equal(resolveBinding("ses_w", workbuddy.readRecord, workbuddy.readTask).dir, "demo");
+  assert.deepEqual(workbuddy.reads.records, bindingNames("ses_w"));
 });
 
 test("resolveBinding: a broken first record is no binding and hides what lies behind it", () => {
@@ -190,6 +257,147 @@ test("resolveBinding: a missing, broken, or finished task is a stale binding", (
   });
   assert.equal(resolveBinding("ses_h", finished.readRecord, finished.readTask), null);
   assert.deepEqual(finished.reads.tasks, ["done"]);
+});
+
+test("groupBindings: platforms in fixed order, sessions sorted by id, current marked", () => {
+  const records = {
+    "opencode-op_b.json": '{"task":"demo"}',
+    "opencode-op_a.json": '{"task":"demo"}',
+    "claude-cl_a.json": '{"task":"demo"}',
+    "zcode-z_a.json": '{"task":"demo"}',
+    "mcode-m_a.json": '{"task":"demo"}',
+    "workbuddy-w_a.json": '{"task":"demo"}',
+    "plain-1.json": '{"task":"demo"}',
+    "ses_plain.json": '{"task":"demo"}',
+    "opencode-other.json": '{"task":"other"}',
+  };
+  const f = fixture({ records, tasks: { demo, other: parseTask('{"status":"planning"}') } });
+  const names = Object.keys(records).reverse();
+  const grouped = groupBindings(names, f.readRecord, f.readTask, "op_a");
+  assert.deepEqual(grouped.get("demo"), [
+    { platform: "claude", label: "Claude Code", sessions: [{ id: "cl_a", current: false }] },
+    {
+      platform: "opencode",
+      label: "OpenCode",
+      sessions: [
+        { id: "op_a", current: true },
+        { id: "op_b", current: false },
+      ],
+    },
+    { platform: "zcode", label: "ZCode", sessions: [{ id: "z_a", current: false }] },
+    { platform: "mcode", label: "MCode", sessions: [{ id: "m_a", current: false }] },
+    { platform: "workbuddy", label: "WorkBuddy", sessions: [{ id: "w_a", current: false }] },
+    {
+      platform: "unknown",
+      label: "Unknown",
+      sessions: [
+        { id: "plain-1", current: false },
+        { id: "ses_plain", current: false },
+      ],
+    },
+  ]);
+  assert.deepEqual(grouped.get("other"), [
+    { platform: "opencode", label: "OpenCode", sessions: [{ id: "other", current: false }] },
+  ]);
+  assert.equal(grouped.size, 2);
+  for (const sessionID of ["", "bad id"]) {
+    assert.deepEqual(
+      groupBindings(names, f.readRecord, f.readTask, sessionID).get("demo").find((group) => group.platform === "opencode").sessions,
+      [
+        { id: "op_a", current: false },
+        { id: "op_b", current: false },
+      ],
+      sessionID,
+    );
+  }
+});
+
+test("groupBindings: the first readable candidate wins, once, with its own platform", () => {
+  const priorityRecords = {
+    "opencode-ses_a.json": '{"task":"demo"}',
+    "ses_a.json": '{"task":"other"}',
+    "zcode-ses_a.json": '{"task":"other"}',
+    "claude-ses_a.json": '{"task":"other"}',
+    "mcode-ses_a.json": '{"task":"other"}',
+    "workbuddy-ses_a.json": '{"task":"other"}',
+  };
+  const f = fixture({ records: priorityRecords, tasks: { demo, other: parseTask('{"status":"planning"}') } });
+  const names = ["workbuddy-ses_a.json", "mcode-ses_a.json", "claude-ses_a.json", "zcode-ses_a.json", "ses_a.json", "opencode-ses_a.json"];
+  const grouped = groupBindings(names, f.readRecord, f.readTask, "");
+  assert.deepEqual(grouped.get("demo"), [
+    { platform: "opencode", label: "OpenCode", sessions: [{ id: "ses_a", current: false }] },
+  ]);
+  assert.equal(grouped.has("other"), false);
+  assert.deepEqual(f.reads.records, ["opencode-ses_a.json"]);
+
+  const bare = fixture({
+    records: { "ses_b.json": '{"task":"demo"}', "zcode-ses_b.json": '{"task":"other"}' },
+    tasks: { demo, other: parseTask('{"status":"planning"}') },
+  });
+  const bareGrouped = groupBindings(["zcode-ses_b.json", "ses_b.json"], bare.readRecord, bare.readTask, "");
+  assert.deepEqual(bareGrouped.get("demo"), [
+    { platform: "unknown", label: "Unknown", sessions: [{ id: "ses_b", current: false }] },
+  ]);
+  assert.equal(bareGrouped.has("other"), false);
+  assert.deepEqual(bare.reads.records, ["opencode-ses_b.json", "ses_b.json"]);
+
+  const last = fixture({
+    records: {
+      "claude-ses_c.json": '{"task":"demo"}',
+      "mcode-ses_c.json": '{"task":"other"}',
+      "workbuddy-ses_w.json": '{"task":"demo"}',
+    },
+    tasks: { demo, other: parseTask('{"status":"planning"}') },
+  });
+  const lastGrouped = groupBindings(["mcode-ses_c.json", "claude-ses_c.json", "workbuddy-ses_w.json"], last.readRecord, last.readTask, "");
+  assert.deepEqual(lastGrouped.get("demo"), [
+    { platform: "claude", label: "Claude Code", sessions: [{ id: "ses_c", current: false }] },
+    { platform: "workbuddy", label: "WorkBuddy", sessions: [{ id: "ses_w", current: false }] },
+  ]);
+  assert.equal(lastGrouped.has("other"), false);
+  assert.deepEqual(last.reads.records, [
+    "opencode-ses_c.json",
+    "ses_c.json",
+    "zcode-ses_c.json",
+    "claude-ses_c.json",
+    "opencode-ses_w.json",
+    "ses_w.json",
+    "zcode-ses_w.json",
+    "claude-ses_w.json",
+    "mcode-ses_w.json",
+    "workbuddy-ses_w.json",
+  ]);
+});
+
+test("groupBindings: a broken, stale, or finished first record hides the candidates behind it", () => {
+  const scenarios = [
+    ["broken record", "opencode-ses_x.json", "{not json", {}],
+    ["no plain task directory", "opencode-ses_x.json", '{"task":"../demo"}', {}],
+    ["missing task", "opencode-ses_x.json", '{"task":"gone"}', { gone: null }],
+    ["broken task", "opencode-ses_x.json", '{"task":"broken"}', { broken: null }],
+    ["finished task", "opencode-ses_x.json", '{"task":"done"}', { done: parseTask('{"status":"finished"}') }],
+  ];
+  for (const [why, first, text, extra] of scenarios) {
+    const f = fixture({
+      records: { [first]: text, "ses_x.json": '{"task":"demo"}' },
+      tasks: { demo, ...extra },
+    });
+    const grouped = groupBindings([first, "ses_x.json"], f.readRecord, f.readTask, "");
+    assert.equal(grouped.size, 0, why);
+    assert.deepEqual(f.reads.records, [first], why);
+  }
+});
+
+test("groupBindings: no record means no entry, and non-record names are not read", () => {
+  const f = fixture({ records: { "opencode-ses_a.json": '{"task":"demo"}' }, tasks: { demo, other: parseTask('{"status":"planning"}') } });
+  assert.equal(groupBindings([], f.readRecord, f.readTask, "ses_a").size, 0);
+  assert.deepEqual(f.reads.records, []);
+  const grouped = groupBindings(["notes.txt", ".json", "ses.a.json", "opencode-ses_a.json"], f.readRecord, f.readTask, "ses_a");
+  assert.deepEqual([...grouped.keys()], ["demo"]);
+  assert.equal(grouped.has("other"), false);
+  assert.deepEqual(grouped.get("demo"), [
+    { platform: "opencode", label: "OpenCode", sessions: [{ id: "ses_a", current: true }] },
+  ]);
 });
 
 test("stageTrack: every legal status marks the stages before it passed, itself current, the rest future", () => {

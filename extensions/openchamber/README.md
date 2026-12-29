@@ -17,7 +17,17 @@ records change, and never binds, advances, archives, or writes.
   each with its project-relative path and a Copy button below the name; click a
   name to expand a rendered Markdown preview in the panel (raw HTML stays text,
   and only http(s) links open through the host).
-- Every unfinished task in the project, with the bound one highlighted.
+- Every unfinished task in the project, with the bound one highlighted. After
+  the task name and status are platform badges for the coding agents bound to
+  it, in the fixed order Claude Code, OpenCode, ZCode, MCode, WorkBuddy, and
+  Unknown; a record without a platform prefix shows Unknown, and a platform
+  with more than one bound session shows its count (for example `ZCode ×2`).
+- Hovering or focusing a platform badge shows the full session ID of every
+  session bound through that platform, one per line; clicking the badge expands
+  or folds those IDs under the task. Each ID has a Copy button, and the current
+  session is marked `this session`. Expanded lists stay open across automatic
+  refreshes while their platform remains, close when the project or session
+  changes, and start collapsed after the panel page reloads.
 - With no bound session (or a stale binding): a `/bonsai-start` hint. In a
   project without `.bonsai`: a `bonsai init` hint.
 

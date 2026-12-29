@@ -1,5 +1,6 @@
 // Pure logic shared by the panel and the service: session ids, binding
-// records, task directories, the five-stage track, and the task docs' names.
+// records and the platforms they name, task directories, the five-stage track,
+// and the task docs' names.
 // No I/O, no Node built-ins, no SDK — the panel's browser bundle, the service's
 // Node bundle, and `node --test` all import this file as is. Whatever needs the
 // disk is handed in: a predicate, a lookup, or the text already read.
@@ -19,13 +20,60 @@ export function validSessionID(id) {
   return typeof id === "string" && SESSION_ID.test(id);
 }
 
+// The platforms a binding record's name can carry, in the fixed order the panel
+// shows them; a name with no known prefix is `unknown`. Labels match
+// platformLabel in cmd/bonsai/main.go, plus WorkBuddy, which writes records with
+// this prefix. Codex has no binding records and is not listed.
+export const PLATFORMS = [
+  { id: "claude", label: "Claude Code" },
+  { id: "opencode", label: "OpenCode" },
+  { id: "zcode", label: "ZCode" },
+  { id: "mcode", label: "MCode" },
+  { id: "workbuddy", label: "WorkBuddy" },
+  { id: "unknown", label: "Unknown" },
+];
+
 // The names a session's binding record may have under .bonsai/.runtime/sessions,
 // in the order they are tried. An OpenChamber session is an OpenCode session, so
 // opencode-<id>.json is the exact record and comes first; the rest cover a
 // record written by another harness or from a plain terminal
 // (internal/task/session.go, bindingNames).
 export function bindingNames(id) {
-  return [`opencode-${id}.json`, `${id}.json`, `zcode-${id}.json`, `claude-${id}.json`, `mcode-${id}.json`];
+  return [
+    `opencode-${id}.json`,
+    `${id}.json`,
+    `zcode-${id}.json`,
+    `claude-${id}.json`,
+    `mcode-${id}.json`,
+    `workbuddy-${id}.json`,
+  ];
+}
+
+// Parses a binding record's file name into { platform, id }, or null when the
+// name is not a record's. A known prefix followed by a valid session id wins
+// over reading it as an unprefixed id; when the remainder is empty or invalid
+// the whole stem is tried as an unprefixed id instead (claude-.json is the
+// unknown session claude-). Whether the entry is a file at all is the caller's
+// to check.
+export function parseBindingFile(name) {
+  if (typeof name !== "string" || !name.endsWith(".json")) {
+    return null;
+  }
+  const stem = name.slice(0, -".json".length);
+  if (stem === "") {
+    return null;
+  }
+  for (const { id: platform } of PLATFORMS) {
+    if (platform === "unknown") continue;
+    const prefix = `${platform}-`;
+    if (stem.startsWith(prefix)) {
+      const id = stem.slice(prefix.length);
+      if (validSessionID(id)) {
+        return { platform, id };
+      }
+    }
+  }
+  return validSessionID(stem) ? { platform: "unknown", id: stem } : null;
 }
 
 // Whether name can be that of a task directory directly under .bonsai/tasks —
@@ -42,7 +90,7 @@ export function plainTaskDir(name) {
 // Parses a binding record's text into { task }, or null when it is not a record
 // that names a task: not JSON, not an object, or a task that is not a string.
 // Whether the name is a task directory is for plainTaskDir; whether that task
-// is live is for resolveBinding.
+// is live is for the binding scan.
 export function parseBinding(text) {
   let value;
   try {
@@ -91,6 +139,19 @@ export function isUnfinished(task) {
   return task !== null && task.status !== "finished";
 }
 
+// The first candidate record of id that exists, as { name, text }, or null when
+// none does: candidates go in bindingNames order and the first readable one is
+// the record whatever it says (session.go, lookupBinding).
+function firstRecord(id, readRecord) {
+  for (const name of bindingNames(id)) {
+    const text = readRecord(name);
+    if (typeof text === "string") {
+      return { name, text };
+    }
+  }
+  return null;
+}
+
 // Decides the task a session is bound to, or null: the session id is not valid,
 // no record exists, the first record is not a record, or the task it names is
 // missing, broken, or finished. Anything broken reads as no binding — the
@@ -99,25 +160,78 @@ export function isUnfinished(task) {
 // readRecord(name) returns the text of a binding record, or null when there is
 // none; readTask(dir) the parsed task, or null. The candidates go in
 // bindingNames order, and the first that exists is the record whatever it
-// says: one that will not parse hides whatever lies behind it (session.go,
-// lookupBinding).
+// says: one that will not parse hides whatever lies behind it.
 export function resolveBinding(sessionID, readRecord, readTask) {
   if (!validSessionID(sessionID)) {
     return null;
   }
-  for (const name of bindingNames(sessionID)) {
-    const text = readRecord(name);
-    if (typeof text !== "string") {
-      continue;
-    }
-    const record = parseBinding(text);
-    if (record === null || !plainTaskDir(record.task)) {
-      return null;
-    }
-    const task = readTask(record.task);
-    return isUnfinished(task) ? { dir: record.task, task } : null;
+  const first = firstRecord(sessionID, readRecord);
+  if (first === null) {
+    return null;
   }
-  return null;
+  const record = parseBinding(first.text);
+  if (record === null || !plainTaskDir(record.task)) {
+    return null;
+  }
+  const task = readTask(record.task);
+  return isUnfinished(task) ? { dir: record.task, task } : null;
+}
+
+// Collects every valid binding among the sessions directory's entry names,
+// grouped by task: a Map of task directory to the platforms bound to it, each
+// { platform, label, sessions: [{ id, current }] }. Platforms come in PLATFORMS
+// order and sessions by id. An entry name that is not a record's is ignored;
+// for each unique session id the first readable candidate record decides, and
+// one that is broken, names no plain task directory, or names a missing,
+// broken, or finished task drops the session without trying later candidates.
+// readRecord(name) returns the record text or null; readTask(dir) the parsed
+// task or null. current marks the session whose id is sessionID.
+export function groupBindings(names, readRecord, readTask, sessionID) {
+  const ids = new Set();
+  for (const name of names) {
+    const file = parseBindingFile(name);
+    if (file !== null) ids.add(file.id);
+  }
+
+  const byTask = new Map();
+  for (const id of ids) {
+    const first = firstRecord(id, readRecord);
+    if (first === null) continue;
+    const record = parseBinding(first.text);
+    if (record === null || !plainTaskDir(record.task)) continue;
+    const task = readTask(record.task);
+    if (!isUnfinished(task)) continue;
+    const file = parseBindingFile(first.name);
+    const platform = file === null ? "unknown" : file.platform;
+    let platforms = byTask.get(record.task);
+    if (platforms === undefined) {
+      platforms = new Map();
+      byTask.set(record.task, platforms);
+    }
+    let sessions = platforms.get(platform);
+    if (sessions === undefined) {
+      sessions = [];
+      platforms.set(platform, sessions);
+    }
+    sessions.push(id);
+  }
+
+  const grouped = new Map();
+  for (const [task, platforms] of byTask) {
+    const listed = [];
+    for (const { id: platform, label } of PLATFORMS) {
+      const sessions = platforms.get(platform);
+      if (sessions === undefined) continue;
+      sessions.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+      listed.push({
+        platform,
+        label,
+        sessions: sessions.map((id) => ({ id, current: id === sessionID })),
+      });
+    }
+    grouped.set(task, listed);
+  }
+  return grouped;
 }
 
 // The five-stage track for a status: one { name, state } per stage in order,
