@@ -40,3 +40,12 @@ var phaseSkill = map[string]string{
 	StatusReviewing: "bonsai-review",
 	StatusFinishing: "bonsai-finish",
 }
+
+// PhaseSkill returns the phase skill that runs status, and whether there is
+// one: finished and a status outside the lifecycle have none. The session
+// hook's line and the panels' phase tracks both name the skill from this one
+// table, so the two never disagree.
+func PhaseSkill(status string) (string, bool) {
+	skill, ok := phaseSkill[status]
+	return skill, ok
+}

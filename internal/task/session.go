@@ -332,7 +332,7 @@ func (s *Store) SessionLine(prefix, id string) (string, error) {
 	}
 	if name != "" {
 		line := fmt.Sprintf("[bonsai] session task: %s (%s)", name, t.Status)
-		if skill, ok := phaseSkill[t.Status]; ok {
+		if skill, ok := PhaseSkill(t.Status); ok {
 			line += " → " + skill
 		}
 		return line, nil

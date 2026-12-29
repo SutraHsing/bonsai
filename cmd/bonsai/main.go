@@ -30,7 +30,8 @@ commands:
   init    install the workflow assets into the current directory
   update  sync installed assets against .bonsai/assets.json
   task    task lifecycle: new, list, advance, bind
-  hook    SessionStart hook: one line naming the session task, or pointing to the workflow`
+  hook    SessionStart hook: one line naming the session task, or pointing to the workflow
+  mcp     MCP server for the Bonsai panels: run by the panel hosts, not by hand`
 
 const taskUsage = `usage: bonsai task <command> [args]
 
@@ -119,6 +120,8 @@ func run(args []string) error {
 		return runTask(args[1:])
 	case "hook":
 		return runHook(args[1:])
+	case "mcp":
+		return runMCP(args[1:])
 	default:
 		return fmt.Errorf("unknown command %q\n\n%s", args[0], rootUsage)
 	}
