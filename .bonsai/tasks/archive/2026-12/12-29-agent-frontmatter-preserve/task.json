@@ -1,0 +1,8 @@
+{
+  "status": "finished",
+  "title": "Keep local agent frontmatter out of embedded assets and through update",
+  "base": "fae624189dda0bcaeab1d780698051902aae645b",
+  "branch": "agent-frontmatter-preserve",
+  "worktree": "../bonsai-worktrees/12-29-agent-frontmatter-preserve",
+  "finishedAt": "2026-12-29T22:36:45+08:00"
+}
