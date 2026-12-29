@@ -309,7 +309,9 @@ func TestUpdateMCodeModifiedConflictAndForce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	modified := append(bytes.Clone(original), "# local\n"...)
+	// Unparseable content stays a conflict: a parseable agent would instead
+	// take the field-level update that keeps local settings.
+	modified := []byte("foreign\n")
 	if err := os.WriteFile(edited, modified, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -512,7 +514,7 @@ func TestUpdateMCodeReselectModifiedConflicts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	modified := append(bytes.Clone(original), "# local\n"...)
+	modified := []byte("foreign\n")
 	if err := os.WriteFile(reviewer, modified, 0o644); err != nil {
 		t.Fatal(err)
 	}

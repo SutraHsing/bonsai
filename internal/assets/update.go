@@ -28,6 +28,15 @@ import (
 // on conflict stays in the manifest at its baseline hash, so later runs keep
 // reporting it — and --force removes it — until resolved.
 //
+// Installed agent files are updated field by field instead of by whole-file
+// hash: Bonsai owns name, description and the instruction body (Codex's
+// developer_instructions), while other frontmatter or TOML lines belong to
+// the user's local configuration. Merge replaces the managed fields in
+// place, keeps every other line, and writes nothing when the result already
+// matches the disk. A file that does not parse as its agent format falls
+// back to the whole-file rule above, and --force still writes the full
+// embedded file, discarding local extra fields.
+//
 // MCode custom agents (.minimax/agents/... logical paths) are the exception:
 // they install into MCode's user-level data directory (mcode.go) rather than
 // under dir. A missing agent there is reinstalled, not reported as a deletion;
@@ -119,6 +128,33 @@ func Update(dir, version string, src fs.FS, files []File, harness string, force 
 		}
 		if disk == f.SHA256 {
 			continue // already current
+		}
+		// Existing agent files carry local configuration beside the fields
+		// Bonsai owns, so merge the managed fields first and keep the rest of
+		// the file. A file that does not parse falls through to the whole-file
+		// baseline rule below.
+		if !force && disk != "" && isAgentAsset(f.Path) {
+			diskData, err := os.ReadFile(path)
+			if err != nil {
+				return res, err
+			}
+			embedded, err := fs.ReadFile(src, f.Path)
+			if err != nil {
+				return res, err
+			}
+			if merged, ok := mergeAgent(f.Path, diskData, embedded); ok {
+				if sha256Hex(merged) == disk {
+					continue // merged result already on disk
+				}
+				if err := writeFile(path, merged); err != nil {
+					return res, err
+				}
+				res.Files = append(res.Files, f)
+				if isMCodeAgent(f.Path) {
+					res.MCodeAgentsDir = filepath.Join(mcodeData, "agents")
+				}
+				continue
+			}
 		}
 		// MCode custom agents are user-level and shared across projects: a
 		// missing file means this machine has not installed them yet, so it
@@ -227,6 +263,240 @@ func Update(dir, version string, src fs.FS, files []File, harness string, force 
 		return res, err
 	}
 	return res, nil
+}
+
+// isAgentAsset reports whether path is an installed agent definition whose
+// managed fields can be merged into the local file; every other asset keeps
+// whole-file updates.
+func isAgentAsset(path string) bool {
+	return isMarkdownAgentAsset(path) || isCodexAgentAsset(path)
+}
+
+// isMarkdownAgentAsset reports whether path is one of the Markdown agent
+// files: Claude, OpenCode, ZCode, or MCode's <name>/agent.md.
+func isMarkdownAgentAsset(path string) bool {
+	for _, prefix := range []string{".claude/agents/", ".opencode/agents/", ".zcode/agents/"} {
+		if rest, ok := strings.CutPrefix(path, prefix); ok {
+			name, ok := strings.CutSuffix(rest, ".md")
+			return ok && name != "" && !strings.Contains(name, "/")
+		}
+	}
+	rest, ok := strings.CutPrefix(path, MCodeAgentsPrefix)
+	if !ok {
+		return false
+	}
+	name, ok := strings.CutSuffix(rest, "/agent.md")
+	return ok && name != "" && !strings.Contains(name, "/")
+}
+
+// isCodexAgentAsset reports whether path is a Codex TOML agent file.
+func isCodexAgentAsset(path string) bool {
+	rest, ok := strings.CutPrefix(path, ".codex/agents/")
+	if !ok {
+		return false
+	}
+	name, ok := strings.CutSuffix(rest, ".toml")
+	return ok && name != "" && !strings.Contains(name, "/")
+}
+
+// mergeAgent replaces the fields bonsai manages in an installed agent file
+// with the embedded definition, keeping every other line. ok is false when
+// the disk file does not parse as its agent format, leaving the caller to
+// fall back to the whole-file rule.
+func mergeAgent(path string, disk, embedded []byte) ([]byte, bool) {
+	switch {
+	case isCodexAgentAsset(path):
+		return mergeCodexAgent(disk, embedded)
+	case isMarkdownAgentAsset(path):
+		return mergeMarkdownAgent(disk, embedded)
+	}
+	return nil, false
+}
+
+// mergeMarkdownAgent replaces the disk frontmatter's top-level name and
+// description lines with the embedded raw lines at their original positions,
+// and takes the closing --- line and everything after it (the instruction
+// body) from the embedded file. Other disk frontmatter lines stay verbatim.
+// A disk frontmatter lacking either managed key, repeating one, or without
+// exact --- delimiters is not recognized.
+func mergeMarkdownAgent(disk, embedded []byte) ([]byte, bool) {
+	diskLines := splitLFLines(disk)
+	if trimCR(diskLines[0]) != "---" {
+		return nil, false
+	}
+	end := frontmatterEnd(diskLines)
+	if end < 0 {
+		return nil, false
+	}
+
+	embeddedLines := splitLFLines(embedded)
+	if trimCR(embeddedLines[0]) != "---" {
+		return nil, false
+	}
+	embeddedEnd := frontmatterEnd(embeddedLines)
+	if embeddedEnd < 0 {
+		return nil, false
+	}
+	var embeddedName, embeddedDescription string
+	for _, raw := range embeddedLines[1:embeddedEnd] {
+		line := trimCR(raw)
+		key, value, ok := topLevelField(line)
+		if !ok {
+			continue
+		}
+		switch key {
+		case "name":
+			if embeddedName != "" || strings.TrimSpace(value) == "" {
+				return nil, false
+			}
+			embeddedName = line
+		case "description":
+			if embeddedDescription != "" || strings.TrimSpace(value) == "" {
+				return nil, false
+			}
+			embeddedDescription = line
+		}
+	}
+	if embeddedName == "" || embeddedDescription == "" {
+		return nil, false
+	}
+
+	seenName, seenDescription := false, false
+	out := make([]string, 0, len(diskLines))
+	out = append(out, "---")
+	for _, raw := range diskLines[1:end] {
+		line := trimCR(raw)
+		key, _, ok := topLevelField(line)
+		if ok {
+			switch key {
+			case "name":
+				if seenName {
+					return nil, false
+				}
+				seenName = true
+				line = embeddedName
+			case "description":
+				if seenDescription {
+					return nil, false
+				}
+				seenDescription = true
+				line = embeddedDescription
+			}
+		}
+		out = append(out, line)
+	}
+	if !seenName || !seenDescription {
+		return nil, false
+	}
+	out = append(out, embeddedLines[embeddedEnd:]...)
+	return []byte(strings.Join(out, "\n")), true
+}
+
+var codexManagedKeys = []string{"name", "description", "developer_instructions"}
+
+// mergeCodexAgent replaces the three managed top-level assignments in the
+// disk TOML with the embedded raw lines, keeping every other line. Before
+// the first table header the disk may hold only blank lines, comments and
+// simple assignments, with each managed key exactly once; anything else is
+// not recognized as an agent definition.
+func mergeCodexAgent(disk, embedded []byte) ([]byte, bool) {
+	managed := map[string]string{}
+	for _, raw := range splitLFLines(embedded) {
+		line := trimCR(raw)
+		if strings.HasPrefix(strings.TrimSpace(line), "[") {
+			break
+		}
+		key, ok := simpleTOMLAssignment(line)
+		if !ok || !slices.Contains(codexManagedKeys, key) {
+			continue
+		}
+		if _, duplicate := managed[key]; duplicate {
+			return nil, false
+		}
+		managed[key] = line
+	}
+	for _, key := range codexManagedKeys {
+		if _, ok := managed[key]; !ok {
+			return nil, false
+		}
+	}
+
+	diskLines := splitLFLines(disk)
+	seen := map[string]bool{}
+	out := make([]string, 0, len(diskLines))
+	topLevel := true
+	for _, raw := range diskLines {
+		line := trimCR(raw)
+		if topLevel {
+			trimmed := strings.TrimSpace(line)
+			if strings.HasPrefix(trimmed, "[") {
+				topLevel = false
+				out = append(out, line)
+				continue
+			}
+			if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+				out = append(out, line)
+				continue
+			}
+			key, ok := simpleTOMLAssignment(line)
+			if !ok {
+				return nil, false
+			}
+			if slices.Contains(codexManagedKeys, key) {
+				if seen[key] {
+					return nil, false
+				}
+				seen[key] = true
+				line = managed[key]
+			}
+			out = append(out, line)
+			continue
+		}
+		out = append(out, line)
+	}
+	for _, key := range codexManagedKeys {
+		if !seen[key] {
+			return nil, false
+		}
+	}
+	return []byte(strings.Join(out, "\n")), true
+}
+
+// simpleTOMLAssignment recognizes a top-level simple assignment: an ASCII
+// letters/digits/underscore/hyphen key, optional whitespace, '=', and a
+// non-empty single-line value. Quoted keys and multiline strings report false.
+func simpleTOMLAssignment(line string) (string, bool) {
+	if line == "" || line[0] == ' ' || line[0] == '\t' {
+		return "", false
+	}
+	eq := strings.IndexByte(line, '=')
+	if eq < 0 {
+		return "", false
+	}
+	key := strings.TrimSpace(line[:eq])
+	if !simpleTOMLKey(key) {
+		return "", false
+	}
+	value := strings.TrimSpace(line[eq+1:])
+	if value == "" || strings.HasPrefix(value, "=") ||
+		strings.HasPrefix(value, `"""`) || strings.HasPrefix(value, `'''`) {
+		return "", false
+	}
+	return key, true
+}
+
+func simpleTOMLKey(key string) bool {
+	if key == "" {
+		return false
+	}
+	for _, r := range key {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '_', r == '-':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // readManifest loads the .bonsai/assets.json baseline, telling an installed

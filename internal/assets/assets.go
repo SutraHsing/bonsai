@@ -12,10 +12,12 @@
 //
 //	go generate ./internal/assets
 //
-// and sync_test.go fails when the two sides drift. Under .agents/skills,
-// only a skill whose SKILL.md frontmatter carries DistributeTag is synced
-// into tree/ and shipped; the rest stay in this repository for its own
-// agents.
+// and sync_test.go fails when the two sides drift. Copies under
+// .claude/agents keep only the name and description frontmatter lines
+// (FilterAgentFile), so platform-local fields stay out of tree/. Under
+// .agents/skills, only a skill whose SKILL.md frontmatter carries
+// DistributeTag is synced into tree/ and shipped; the rest stay in this
+// repository for its own agents.
 package assets
 
 import (
@@ -36,7 +38,9 @@ var harness string
 
 // SyncedDirs are the repository-root directories whose canonical copies the
 // generator syncs into tree/ and init installs. The .claude/skills symlinks
-// are rebuilt by init rather than embedded, so they are not listed.
+// are rebuilt by init rather than embedded, so they are not listed. The
+// .claude/agents copies are filtered to name and description on the way in
+// (FilterAgentFile).
 var SyncedDirs = []string{
 	".agents/skills",
 	".claude/agents",

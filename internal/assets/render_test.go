@@ -138,8 +138,9 @@ func TestRenderAgentFiles(t *testing.T) {
 	if string(got[".codex/agents/demo.toml"]) != wantCodex {
 		t.Errorf("codex output =\n%s\nwant\n%s", got[".codex/agents/demo.toml"], wantCodex)
 	}
-	if string(got[".zcode/agents/demo.md"]) != raw {
-		t.Errorf("zcode output = %q, want the raw canonical bytes", got[".zcode/agents/demo.md"])
+	wantZCode := "---\nname: demo\ndescription: Demo \"agent\"\n---\n\nLine one.\nLine two.\n"
+	if string(got[".zcode/agents/demo.md"]) != wantZCode {
+		t.Errorf("zcode output = %q, want the filtered canonical definition %q", got[".zcode/agents/demo.md"], wantZCode)
 	}
 	wantMCode := "---\nname: demo\ndescription: 'Demo \"agent\"'\nx-mavis:\n  displayName: 'Demo'\n---\n\nLine one.\nLine two.\n"
 	if string(got[".minimax/agents/demo/agent.md"]) != wantMCode {
@@ -147,7 +148,8 @@ func TestRenderAgentFiles(t *testing.T) {
 	}
 
 	// A CRLF checkout renders the generated formats with LF so the output is
-	// byte-identical on every system; the zcode copy stays the raw bytes.
+	// byte-identical on every system; the zcode copy is the filtered
+	// definition with LF too.
 	crlf := strings.ReplaceAll(raw, "\n", "\r\n")
 	crlfGot, err := RenderAgentFiles(fstest.MapFS{".claude/agents/demo.md": mapFile(crlf)})
 	if err != nil {
@@ -162,8 +164,8 @@ func TestRenderAgentFiles(t *testing.T) {
 	if string(crlfGot[".minimax/agents/demo/agent.md"]) != wantMCode {
 		t.Errorf("crlf mcode output = %q, want LF output %q", crlfGot[".minimax/agents/demo/agent.md"], wantMCode)
 	}
-	if string(crlfGot[".zcode/agents/demo.md"]) != crlf {
-		t.Errorf("crlf zcode output = %q, want the raw canonical bytes", crlfGot[".zcode/agents/demo.md"])
+	if string(crlfGot[".zcode/agents/demo.md"]) != wantZCode {
+		t.Errorf("crlf zcode output = %q, want LF output %q", crlfGot[".zcode/agents/demo.md"], wantZCode)
 	}
 
 	empty, err := RenderAgentFiles(fstest.MapFS{})
@@ -173,6 +175,127 @@ func TestRenderAgentFiles(t *testing.T) {
 	if len(empty) != 0 {
 		t.Errorf("missing .claude/agents rendered %d files, want 0", len(empty))
 	}
+}
+
+func TestEmbeddedAgentWhitelist(t *testing.T) {
+	canonical := "---\n" +
+		"# local platform settings\n" +
+		"model: local-model\n" +
+		"name: demo\n" +
+		"thoughtLevel: high\n" +
+		"description: Demo agent\n" +
+		"injectAgentsMd: true\n" +
+		"color: blue\n" +
+		"x-mavis:\n" +
+		"  displayName: Demo\n" +
+		"  name: nested-ignored\n" +
+		"unknown-field: value\n" +
+		"---\n" +
+		"\n" +
+		"Line one.\n" +
+		"\n" +
+		"Line two.\n"
+	want := "---\nname: demo\ndescription: Demo agent\n---\n\nLine one.\n\nLine two.\n"
+
+	filtered, err := FilterAgentFile([]byte(canonical))
+	if err != nil {
+		t.Fatalf("FilterAgentFile: %v", err)
+	}
+	if string(filtered) != want {
+		t.Errorf("FilterAgentFile =\n%s\nwant\n%s", filtered, want)
+	}
+
+	rendered, err := RenderAgentFiles(fstest.MapFS{".claude/agents/demo.md": mapFile(canonical)})
+	if err != nil {
+		t.Fatalf("RenderAgentFiles: %v", err)
+	}
+	if got := string(rendered[".zcode/agents/demo.md"]); got != want {
+		t.Errorf(".zcode output = %q, want filtered definition %q", got, want)
+	}
+	for _, local := range []string{"model:", "thoughtLevel:", "injectAgentsMd:", "color:", "x-mavis:", "unknown-field:"} {
+		if strings.Contains(string(rendered[".zcode/agents/demo.md"]), local) {
+			t.Errorf(".zcode output retains local field %q", local)
+		}
+	}
+
+	clean, err := RenderAgentFiles(fstest.MapFS{".claude/agents/demo.md": mapFile(want)})
+	if err != nil {
+		t.Fatalf("RenderAgentFiles(clean): %v", err)
+	}
+	for _, path := range []string{".opencode/agents/demo.md", ".codex/agents/demo.toml", ".minimax/agents/demo/agent.md"} {
+		if string(rendered[path]) != string(clean[path]) {
+			t.Errorf("%s changed with extra canonical frontmatter:\n%s\nwant\n%s", path, rendered[path], clean[path])
+		}
+	}
+
+	t.Run("preserves allowed field order", func(t *testing.T) {
+		in := "---\ndescription: Demo.\nmodel: local\nname: demo\n---\nBody.\n"
+		want := "---\ndescription: Demo.\nname: demo\n---\nBody.\n"
+		got, err := FilterAgentFile([]byte(in))
+		if err != nil {
+			t.Fatalf("FilterAgentFile: %v", err)
+		}
+		if string(got) != want {
+			t.Errorf("FilterAgentFile = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("CRLF input becomes LF", func(t *testing.T) {
+		crlf := strings.ReplaceAll(canonical, "\n", "\r\n")
+		got, err := FilterAgentFile([]byte(crlf))
+		if err != nil {
+			t.Fatalf("FilterAgentFile: %v", err)
+		}
+		if string(got) != want {
+			t.Errorf("FilterAgentFile = %q, want %q", got, want)
+		}
+		crlfRendered, err := RenderAgentFiles(fstest.MapFS{".claude/agents/demo.md": mapFile(crlf)})
+		if err != nil {
+			t.Fatalf("RenderAgentFiles(crlf): %v", err)
+		}
+		if string(crlfRendered[".zcode/agents/demo.md"]) != want {
+			t.Errorf("crlf .zcode output = %q, want %q", crlfRendered[".zcode/agents/demo.md"], want)
+		}
+		for _, path := range []string{".opencode/agents/demo.md", ".codex/agents/demo.toml", ".minimax/agents/demo/agent.md"} {
+			if string(crlfRendered[path]) != string(clean[path]) {
+				t.Errorf("crlf %s = %q, want LF output %q", path, crlfRendered[path], clean[path])
+			}
+		}
+	})
+
+	t.Run("errors", func(t *testing.T) {
+		tests := []struct {
+			name string
+			doc  string
+			want string
+		}{
+			{"missing name", "---\ndescription: Demo.\nmodel: local\n---\nbody\n", "name"},
+			{"empty name", "---\nname:   \ndescription: Demo.\n---\nbody\n", "name"},
+			{"missing description", "---\nname: demo\nmodel: local\n---\nbody\n", "description"},
+			{"empty description", "---\nname: demo\ndescription:\n---\nbody\n", "description"},
+			{"unclosed frontmatter", "---\nname: demo\ndescription: Demo.\n", "frontmatter"},
+			{"missing opening delimiter", "name: demo\ndescription: Demo.\n---\n", "frontmatter"},
+			{"nonexact opening delimiter", "--- \nname: demo\ndescription: Demo.\n---\n", "frontmatter"},
+			{"duplicate name", "---\nname: demo\nname: again\ndescription: Demo.\n---\nbody\n", "duplicate name"},
+			{"duplicate description", "---\nname: demo\ndescription: Demo.\ndescription: Again.\n---\nbody\n", "duplicate description"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				if _, err := FilterAgentFile([]byte(tt.doc)); err == nil || !strings.Contains(err.Error(), tt.want) {
+					t.Fatalf("FilterAgentFile error = %v, want it to mention %q", err, tt.want)
+				}
+			})
+		}
+	})
+
+	t.Run("render reports filter errors", func(t *testing.T) {
+		_, err := RenderAgentFiles(fstest.MapFS{
+			".claude/agents/bad.md": mapFile("---\ndescription: Demo.\n---\nbody\n"),
+		})
+		if err == nil || !strings.Contains(err.Error(), ".claude/agents/bad.md") || !strings.Contains(err.Error(), "name") {
+			t.Errorf("RenderAgentFiles error = %v, want the path and missing name", err)
+		}
+	})
 }
 
 func TestRenderMCodeNames(t *testing.T) {

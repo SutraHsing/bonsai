@@ -23,7 +23,9 @@ func repoRoot(t *testing.T) string {
 
 // TestTreeMatchesCanonicalCopies fails when an embedded copy differs from
 // its canonical root copy — the red signal for "edited the root, forgot to
-// go generate".
+// go generate". The .claude/agents copies are compared with the whitelist
+// filtered canonical bytes; every other canonical copy is compared byte for
+// byte.
 func TestTreeMatchesCanonicalCopies(t *testing.T) {
 	root := repoRoot(t)
 	fsys := FS()
@@ -39,6 +41,13 @@ func TestTreeMatchesCanonicalCopies(t *testing.T) {
 			t.Errorf("embedded %s has no canonical copy at the root: %v", path, err)
 			return nil
 		}
+		if isFilteredAgentCopy(path) {
+			want, err = FilterAgentFile(want)
+			if err != nil {
+				t.Errorf("filtering canonical %s: %v", path, err)
+				return nil
+			}
+		}
 		got, err := fs.ReadFile(fsys, path)
 		if err != nil {
 			return err
@@ -51,6 +60,13 @@ func TestTreeMatchesCanonicalCopies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// isFilteredAgentCopy reports whether path is an embedded .claude/agents
+// Markdown copy, which sync filters to name, description and body.
+func isFilteredAgentCopy(path string) bool {
+	rest, ok := strings.CutPrefix(path, ".claude/agents/")
+	return ok && strings.HasSuffix(rest, ".md")
 }
 
 // canonicalPath maps an embedded path to the path of its canonical root
@@ -67,7 +83,8 @@ func canonicalPath(path string) string {
 
 // isRenderedPath reports whether path is a generated platform copy rather than
 // a canonical root copy. Only the four rendered prefixes match: .claude/
-// copies stay canonical and must still be compared byte for byte.
+// copies stay canonical with filtered frontmatter, compared in
+// TestTreeMatchesCanonicalCopies rather than rendered.
 func isRenderedPath(path string) bool {
 	return strings.HasPrefix(path, ".opencode/agents/") ||
 		strings.HasPrefix(path, ".codex/agents/") ||

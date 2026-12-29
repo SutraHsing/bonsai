@@ -15,6 +15,41 @@ type agentDef struct {
 	body        string
 }
 
+// splitLFLines splits data into lines with CRLF normalized to LF: generated
+// assets and merged agent files must be byte-identical on every system.
+func splitLFLines(data []byte) []string {
+	return strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
+}
+
+// trimCR tolerates a lone carriage return at the end of a line.
+func trimCR(line string) string {
+	return strings.TrimSuffix(line, "\r")
+}
+
+// frontmatterEnd returns the index of the closing --- line after the
+// opening one, or -1 when there is none.
+func frontmatterEnd(lines []string) int {
+	for i := 1; i < len(lines); i++ {
+		if trimCR(lines[i]) == "---" {
+			return i
+		}
+	}
+	return -1
+}
+
+// topLevelField splits a line that starts a top-level key: value field;
+// indented lines and lines without a colon are not fields.
+func topLevelField(line string) (key, value string, ok bool) {
+	if line == "" || line[0] == ' ' || line[0] == '\t' {
+		return "", "", false
+	}
+	rawKey, value, found := strings.Cut(line, ":")
+	if !found {
+		return "", "", false
+	}
+	return strings.TrimSpace(rawKey), value, true
+}
+
 // parseAgentFile reads a canonical agent Markdown file: YAML-style
 // frontmatter delimited by --- lines carries name and description (the
 // only keys read), and everything after the closing line is the body with
@@ -22,23 +57,17 @@ type agentDef struct {
 func parseAgentFile(data []byte) (agentDef, error) {
 	// A CRLF checkout renders to LF formats: generated agents must be
 	// byte-identical on every system.
-	lines := strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
-	if strings.TrimSuffix(lines[0], "\r") != "---" {
+	lines := splitLFLines(data)
+	if trimCR(lines[0]) != "---" {
 		return agentDef{}, errors.New("missing frontmatter: file does not start with ---")
 	}
-	end := -1
-	for i := 1; i < len(lines); i++ {
-		if strings.TrimSuffix(lines[i], "\r") == "---" {
-			end = i
-			break
-		}
-	}
+	end := frontmatterEnd(lines)
 	if end < 0 {
 		return agentDef{}, errors.New("missing frontmatter: no closing ---")
 	}
 	var def agentDef
 	for _, line := range lines[1:end] {
-		key, val, ok := strings.Cut(strings.TrimSuffix(line, "\r"), ":")
+		key, val, ok := strings.Cut(trimCR(line), ":")
 		if !ok {
 			continue
 		}
@@ -57,6 +86,59 @@ func parseAgentFile(data []byte) (agentDef, error) {
 	}
 	def.body = trimBlankLines(strings.Join(lines[end+1:], "\n"))
 	return def, nil
+}
+
+// FilterAgentFile returns the embedded form of a canonical agent file: the
+// top-level name and description frontmatter lines in their original order,
+// the closing --- line, and everything after it unchanged. Other frontmatter
+// fields are local configuration for a platform or editor and stay out of
+// the embedded assets. The result always uses LF.
+func FilterAgentFile(data []byte) ([]byte, error) {
+	lines := splitLFLines(data)
+	if trimCR(lines[0]) != "---" {
+		return nil, errors.New("missing frontmatter: file does not start with ---")
+	}
+	end := frontmatterEnd(lines)
+	if end < 0 {
+		return nil, errors.New("missing frontmatter: no closing ---")
+	}
+	var kept []string
+	seenName, seenDescription := false, false
+	for _, raw := range lines[1:end] {
+		line := trimCR(raw)
+		key, value, ok := topLevelField(line)
+		if !ok {
+			continue
+		}
+		switch key {
+		case "name":
+			if seenName {
+				return nil, errors.New("frontmatter has duplicate name")
+			}
+			seenName = true
+			if strings.TrimSpace(value) == "" {
+				return nil, errors.New("frontmatter missing name")
+			}
+			kept = append(kept, line)
+		case "description":
+			if seenDescription {
+				return nil, errors.New("frontmatter has duplicate description")
+			}
+			seenDescription = true
+			if strings.TrimSpace(value) == "" {
+				return nil, errors.New("frontmatter missing description")
+			}
+			kept = append(kept, line)
+		}
+	}
+	if !seenName {
+		return nil, errors.New("frontmatter missing name")
+	}
+	if !seenDescription {
+		return nil, errors.New("frontmatter missing description")
+	}
+	out := "---\n" + strings.Join(kept, "\n") + "\n" + strings.Join(lines[end:], "\n")
+	return []byte(out), nil
 }
 
 // trimBlankLines drops leading and trailing blank lines and ends a
@@ -128,7 +210,8 @@ func agentDisplayName(name string) string {
 // RenderAgentFiles renders every canonical agent under fsys's .claude/agents
 // into the OpenCode, Codex, ZCode, and MCode layouts, keyed by tree-relative
 // path. Only direct regular *.md files are read; a missing directory renders
-// to an empty set.
+// to an empty set. Every platform consumes the filtered definition, so local
+// frontmatter fields never reach an embedded agent file.
 func RenderAgentFiles(fsys fs.FS) (map[string][]byte, error) {
 	out := map[string][]byte{}
 	entries, err := fs.ReadDir(fsys, ".claude/agents")
@@ -147,7 +230,11 @@ func RenderAgentFiles(fsys fs.FS) (map[string][]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		def, err := parseAgentFile(data)
+		filtered, err := FilterAgentFile(data)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		def, err := parseAgentFile(filtered)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
@@ -157,7 +244,9 @@ func RenderAgentFiles(fsys fs.FS) (map[string][]byte, error) {
 		out[".codex/agents/"+def.name+".toml"] = fmt.Appendf(nil,
 			"name = %s\ndescription = %s\ndeveloper_instructions = %s\n",
 			tomlString(def.name), tomlString(def.description), tomlString(def.body))
-		out[".zcode/agents/"+def.name+".md"] = data
+		// ZCode takes the filtered definition rather than the canonical bytes,
+		// keeping local frontmatter fields out of the embedded tree.
+		out[".zcode/agents/"+def.name+".md"] = filtered
 		// MCode reads custom agents from its user-level data directory as
 		// <name>/agent.md with a strict-YAML frontmatter; the manifest keeps
 		// the logical path and init/update map it (see mcode.go).

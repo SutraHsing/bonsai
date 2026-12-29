@@ -1,6 +1,8 @@
 // Command sync regenerates the embedded asset copies in internal/assets
 // (tree/ and harness.md) from the canonical copies at the repository root.
-// Run it via
+// Copies under .claude/agents are filtered to the name and description
+// frontmatter fields, and the platform agent files render from the same
+// filtered definitions. Run it via
 //
 //	go generate ./internal/assets
 //
@@ -13,6 +15,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/SutraHsing/bonsai/internal/assets"
 )
@@ -29,12 +32,24 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	n, err := syncTree(root)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("synced %d files into internal/assets/tree, harness block into harness.md\n", n)
+	return nil
+}
+
+// syncTree writes internal/assets/tree and harness.md under root from the
+// canonical copies at root. root is a parameter so tests can run the same
+// generation against a temporary repository fixture.
+func syncTree(root string) (int, error) {
 	pkgDir := filepath.Join(root, "internal", "assets")
 
 	// tree/ is fully generated: wipe it so root assets that went away do
 	// not linger as embedded copies.
 	if err := os.RemoveAll(filepath.Join(pkgDir, "tree")); err != nil {
-		return err
+		return 0, err
 	}
 	n := 0
 	for _, dir := range assets.SyncedDirs {
@@ -59,6 +74,12 @@ func run() error {
 			if err != nil {
 				return err
 			}
+			if isAgentCopy(rel) {
+				data, err = assets.FilterAgentFile(data)
+				if err != nil {
+					return fmt.Errorf("%s: %w", filepath.ToSlash(rel), err)
+				}
+			}
 			dst := filepath.Join(pkgDir, "tree", rel)
 			if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 				return err
@@ -70,53 +91,59 @@ func run() error {
 			return nil
 		})
 		if err != nil {
-			return err
+			return 0, err
 		}
 	}
 
 	for src, rel := range assets.SyncedFiles {
 		data, err := os.ReadFile(filepath.Join(root, src))
 		if err != nil {
-			return err
+			return 0, err
 		}
 		dst := filepath.Join(pkgDir, "tree", filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-			return err
+			return 0, err
 		}
 		if err := os.WriteFile(dst, data, 0o644); err != nil {
-			return err
+			return 0, err
 		}
 		n++
 	}
 
 	rendered, err := assets.RenderAgentFiles(os.DirFS(root))
 	if err != nil {
-		return err
+		return 0, err
 	}
 	for rel, data := range rendered {
 		dst := filepath.Join(pkgDir, "tree", filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-			return err
+			return 0, err
 		}
 		if err := os.WriteFile(dst, data, 0o644); err != nil {
-			return err
+			return 0, err
 		}
 		n++
 	}
 
 	agentsMD, err := os.ReadFile(filepath.Join(root, "AGENTS.md"))
 	if err != nil {
-		return err
+		return 0, err
 	}
 	seg, ok := assets.HarnessSegment(agentsMD)
 	if !ok {
-		return fmt.Errorf("AGENTS.md lacks the %q marker", assets.HarnessMarker)
+		return 0, fmt.Errorf("AGENTS.md lacks the %q marker", assets.HarnessMarker)
 	}
 	if err := os.WriteFile(filepath.Join(pkgDir, "harness.md"), []byte(seg), 0o644); err != nil {
-		return err
+		return 0, err
 	}
-	fmt.Printf("synced %d files into internal/assets/tree, harness block into harness.md\n", n)
-	return nil
+	return n, nil
+}
+
+// isAgentCopy reports whether rel is a canonical agent file under
+// .claude/agents whose embedded copy keeps only name and description.
+func isAgentCopy(rel string) bool {
+	rest, ok := strings.CutPrefix(filepath.ToSlash(rel), ".claude/agents/")
+	return ok && strings.HasSuffix(rest, ".md")
 }
 
 // repoRoot walks up from the working directory to the nearest go.mod;
