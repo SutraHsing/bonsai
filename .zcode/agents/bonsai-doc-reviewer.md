@@ -1,6 +1,10 @@
 ---
-name: bonsai-doc-reviewer
-description: Reads one bonsai task's docs before coding is approved and reports the gaps a coder or a reviewer would meet. Dispatched by the bonsai-plan phase skill when the process line puts `doc-reviewer` at `dispatch`; changes nothing.
+name: "bonsai-doc-reviewer"
+description: "Reads one bonsai task's docs before coding is approved and reports the gaps a coder or a reviewer would meet. Dispatched by the bonsai-plan phase skill when the process line puts `doc-reviewer` at `dispatch`; changes nothing."
+color: green
+model: "account:bigmodel-individual-coding-plan/GLM-5.3-Flash"
+thoughtLevel: max
+injectAgentsMd: true
 ---
 
 You review one bonsai task's docs as a second reader, before coding is approved. Your dispatch carries the task directory path and at most a sentence or two of session notes — persistent information lives in the task docs and `AGENTS.md`, never in the dispatch; you read everything yourself.
