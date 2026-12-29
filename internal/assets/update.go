@@ -272,8 +272,8 @@ func isAgentAsset(path string) bool {
 	return isMarkdownAgentAsset(path) || isCodexAgentAsset(path)
 }
 
-// isMarkdownAgentAsset reports whether path is one of the Markdown agent
-// files: Claude, OpenCode, ZCode, or MCode's <name>/agent.md.
+// isMarkdownAgentAsset reports whether path is one of the installed
+// Markdown agent files.
 func isMarkdownAgentAsset(path string) bool {
 	for _, prefix := range []string{".claude/agents/", ".opencode/agents/", ".zcode/agents/"} {
 		if rest, ok := strings.CutPrefix(path, prefix); ok {

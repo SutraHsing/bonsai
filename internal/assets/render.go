@@ -55,8 +55,6 @@ func topLevelField(line string) (key, value string, ok bool) {
 // only keys read), and everything after the closing line is the body with
 // blank lines trimmed and a single trailing newline kept.
 func parseAgentFile(data []byte) (agentDef, error) {
-	// A CRLF checkout renders to LF formats: generated agents must be
-	// byte-identical on every system.
 	lines := splitLFLines(data)
 	if trimCR(lines[0]) != "---" {
 		return agentDef{}, errors.New("missing frontmatter: file does not start with ---")
@@ -244,8 +242,6 @@ func RenderAgentFiles(fsys fs.FS) (map[string][]byte, error) {
 		out[".codex/agents/"+def.name+".toml"] = fmt.Appendf(nil,
 			"name = %s\ndescription = %s\ndeveloper_instructions = %s\n",
 			tomlString(def.name), tomlString(def.description), tomlString(def.body))
-		// ZCode takes the filtered definition rather than the canonical bytes,
-		// keeping local frontmatter fields out of the embedded tree.
 		out[".zcode/agents/"+def.name+".md"] = filtered
 		// MCode reads custom agents from its user-level data directory as
 		// <name>/agent.md with a strict-YAML frontmatter; the manifest keeps
