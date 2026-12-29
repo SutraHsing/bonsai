@@ -85,6 +85,14 @@ MiniMax Code.
 
 Restart your agent session and run `/bonsai-start`.
 
+## Extensions
+
+Two optional side panels show the Bonsai task the current session is bound to:
+one for [OpenChamber](extensions/openchamber/README.md) and one for
+[ZCode](extensions/zcode/README.md). They are enhancements rather than part of
+the workflow, and Bonsai works the same without them; each README has the
+install steps.
+
 ## Philosophy
 
 1. **The codebase is the spec.** No second set of documents to keep in sync: code that reads as documentation, comments that state the reason, and the AGENTS.md / CLAUDE.md files that coding agents already read. Nothing extra to maintain, so nothing falls out of date.
