@@ -1,0 +1,8 @@
+{
+  "status": "finished",
+  "title": "Ask whether to start a task when a session has none",
+  "base": "fae624189dda0bcaeab1d780698051902aae645b",
+  "branch": "always-ask-task",
+  "worktree": "../bonsai-worktrees/12-29-always-ask-task",
+  "finishedAt": "2026-12-29T23:59:29+08:00"
+}
