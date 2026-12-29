@@ -25,5 +25,5 @@ Task files live in `.bonsai/tasks/<dir>/`; `task.json` is written by the bonsai 
 When `bonsai` is missing, stop and ask the user.
 A session works on at most one unfinished task at a time; `/bonsai-start` establishes it,
 by picking an existing unfinished task, or by starting a new one.
-Questions and read-only work need no task. Before editing the project, offer to start a task; start one only on a clear yes.
+With no session task, ask whether to start one to track the work; start one only on a clear yes.
 Every phase transition pauses for the user: summarize, present, and advance on approval.

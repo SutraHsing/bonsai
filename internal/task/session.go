@@ -312,13 +312,13 @@ func (s *Store) unbind(name string) {
 // is no session id to look a binding up by:
 //
 //	[bonsai] session task: <dir> (<status>) → <phase skill>
-//	[bonsai] no session task · <N> unfinished · follow Bonsai Workflow Instructions → /bonsai-start
-//	[bonsai] no session task · follow Bonsai Workflow Instructions → /bonsai-start
+//	[bonsai] no session task · <N> unfinished · ask whether to start a task to track this work → /bonsai-start
+//	[bonsai] no session task · ask whether to start a task to track this work → /bonsai-start
 //
 // A session bound to a live task hears the task and its phase skill; a
 // status outside phaseSkill prints without the arrow. A session bound to
-// none hears the anchor line steering it to the workflow instructions and
-// /bonsai-start: with the count of unfinished tasks when there are any, and
+// none is told to ask whether to start a task to track the work, and where
+// to start one: with the count of unfinished tasks when there are any, and
 // without a count — but not silently — when none is waiting. The count is
 // not a list: a long list would spend context and attention at every
 // session boundary, and /bonsai-start lists them all when it runs anyway.
@@ -342,9 +342,9 @@ func (s *Store) SessionLine(prefix, id string) (string, error) {
 		return "", err
 	}
 	if n := len(unfinished); n > 0 {
-		return fmt.Sprintf("[bonsai] no session task · %d unfinished · follow Bonsai Workflow Instructions → /bonsai-start", n), nil
+		return fmt.Sprintf("[bonsai] no session task · %d unfinished · ask whether to start a task to track this work → /bonsai-start", n), nil
 	}
-	return "[bonsai] no session task · follow Bonsai Workflow Instructions → /bonsai-start", nil
+	return "[bonsai] no session task · ask whether to start a task to track this work → /bonsai-start", nil
 }
 
 // HookErrorLine renders the line the SessionStart hook injects when the store

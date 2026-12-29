@@ -144,7 +144,7 @@ func TestHookSessionStartStdin(t *testing.T) {
 	if err != nil || stderr != "" {
 		t.Fatalf("hook = %v, stderr %q; want exit 0 and nothing on stderr", err, stderr)
 	}
-	if want := hookJSON("[bonsai] no session task · 1 unfinished · follow Bonsai Workflow Instructions → /bonsai-start"); stdout != want {
+	if want := hookJSON("[bonsai] no session task · 1 unfinished · ask whether to start a task to track this work → /bonsai-start"); stdout != want {
 		t.Errorf("hook stdout = %q\nwant %q", stdout, want)
 	}
 
@@ -267,12 +267,12 @@ func TestHookSessionStartSources(t *testing.T) {
 
 // TestHookSessionStartAnchorWhenNothingToSay: a session with no unfinished
 // task to name — none at all, or bound to one that just finished — hears the
-// anchor line pointing to the workflow, without a count.
+// line ask whether to start a task, without a count.
 func TestHookSessionStartAnchorWhenNothingToSay(t *testing.T) {
 	noSession(t)
 	t.Setenv("ZCODE_SESSION_ID", "sess_a")
 	chdirProject(t)
-	anchor := "[bonsai] no session task · follow Bonsai Workflow Instructions → /bonsai-start"
+	anchor := "[bonsai] no session task · ask whether to start a task to track this work → /bonsai-start"
 
 	if line, stderr, err := hookLine(t, ""); err != nil || stderr != "" || line != anchor {
 		t.Errorf("no tasks: hook = %q, %q, %v; want %q", line, stderr, err, anchor)
@@ -886,7 +886,7 @@ func TestHookSessionStartProjectAnchor(t *testing.T) {
 
 	t.Run("from the worktree: unset or missing anchor falls back to cwd", func(t *testing.T) {
 		t.Chdir(b)
-		anchor := "[bonsai] no session task · follow Bonsai Workflow Instructions → /bonsai-start"
+		anchor := "[bonsai] no session task · ask whether to start a task to track this work → /bonsai-start"
 		for _, tt := range []struct{ name, dir string }{
 			{"unset", ""},
 			{"missing", missing},
@@ -940,7 +940,7 @@ const mcodeHookInput = `{"source":"startup","hook_event_name":"SessionStart","se
 // TestHookSessionStartMCodePlainText covers MCode's hook output: the bound
 // task comes back as one plain-text line with no JSON envelope, an error line
 // takes the same plain form, and a project with no tasks gets the plain-text
-// anchor line.
+// line asking whether to start a task.
 func TestHookSessionStartMCodePlainText(t *testing.T) {
 	noSession(t)
 	t.Setenv("MCODE_APP_SCHEME", "minimax-cn")
@@ -968,12 +968,12 @@ func TestHookSessionStartMCodePlainText(t *testing.T) {
 		t.Errorf("hook --session = %q, %q, %v; want %q", stdout, stderr, err, want)
 	}
 
-	t.Run("no tasks: plain-text anchor line", func(t *testing.T) {
+	t.Run("no tasks: plain-text question line", func(t *testing.T) {
 		noSession(t)
 		t.Setenv("MCODE_APP_SCHEME", "minimax-cn")
 		chdirProject(t)
 		stdout, stderr, err := captureOutput(t, withStdin(strings.NewReader(mcodeHookInput)))
-		if want := "[bonsai] no session task · follow Bonsai Workflow Instructions → /bonsai-start\n"; err != nil || stderr != "" || stdout != want {
+		if want := "[bonsai] no session task · ask whether to start a task to track this work → /bonsai-start\n"; err != nil || stderr != "" || stdout != want {
 			t.Errorf("hook = %q, %q, %v; want %q", stdout, stderr, err, want)
 		}
 		if strings.Contains(stdout, "{") {

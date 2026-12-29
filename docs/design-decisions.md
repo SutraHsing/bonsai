@@ -39,7 +39,7 @@
   - The session hook does it when a bound session starts again, naming the skill to run.
   - Inside a session, the running skill names the next at its end.
 - The hook does little: it fires only at session boundaries, never on every turn. A line on every turn would be repeated with every prompt, for a status that changes only a few times in a task.
-- The hook line is a pointer, not an instruction: what to do is written once, in the phase skills.
+- The hook line is an instruction when a session has no task and a pointer when it has one: the question is asked from the line, and what to do once a task exists is written once, in the phase skills.
 
 ## Boundaries
 

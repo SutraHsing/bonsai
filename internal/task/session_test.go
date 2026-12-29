@@ -700,7 +700,7 @@ func TestSessionLine(t *testing.T) {
 		addTask(t, s, "12-20-demo", StatusPlanning, nil)
 		addTask(t, s, "12-20-done", StatusFinished, nil)
 		got, err := s.SessionLine(platformZCode, "sess_a")
-		if want := "[bonsai] no session task · 1 unfinished · follow Bonsai Workflow Instructions → /bonsai-start"; err != nil || got != want {
+		if want := "[bonsai] no session task · 1 unfinished · ask whether to start a task to track this work → /bonsai-start"; err != nil || got != want {
 			t.Errorf("SessionLine = %q, %v; want %q", got, err, want)
 		}
 	})
@@ -710,7 +710,7 @@ func TestSessionLine(t *testing.T) {
 		addTask(t, s, "12-20-demo", StatusPlanning, nil)
 		addTask(t, s, "12-20-demo2", StatusCoding, nil)
 		got, err := s.SessionLine(platformZCode, "sess_a")
-		if want := "[bonsai] no session task · 2 unfinished · follow Bonsai Workflow Instructions → /bonsai-start"; err != nil || got != want {
+		if want := "[bonsai] no session task · 2 unfinished · ask whether to start a task to track this work → /bonsai-start"; err != nil || got != want {
 			t.Errorf("SessionLine = %q, %v; want %q", got, err, want)
 		}
 	})
@@ -723,27 +723,27 @@ func TestSessionLine(t *testing.T) {
 			t.Fatalf("Bind: %v", err)
 		}
 		got, err := s.SessionLine(platformZCode, "sess_a")
-		if want := "[bonsai] no session task · 1 unfinished · follow Bonsai Workflow Instructions → /bonsai-start"; err != nil || got != want {
+		if want := "[bonsai] no session task · 1 unfinished · ask whether to start a task to track this work → /bonsai-start"; err != nil || got != want {
 			t.Errorf("SessionLine = %q, %v; want %q", got, err, want)
 		}
 	})
 
-	t.Run("no unfinished task: anchor without a count", func(t *testing.T) {
+	t.Run("no unfinished task: the question without a count", func(t *testing.T) {
 		s := newTestStore(t)
 		addTask(t, s, "12-20-done", StatusFinished, nil)
 		got, err := s.SessionLine(platformZCode, "sess_a")
-		if want := "[bonsai] no session task · follow Bonsai Workflow Instructions → /bonsai-start"; err != nil || got != want {
+		if want := "[bonsai] no session task · ask whether to start a task to track this work → /bonsai-start"; err != nil || got != want {
 			t.Errorf("SessionLine = %q, %v; want %q", got, err, want)
 		}
 	})
 
-	t.Run("no tasks directory: anchor without a count", func(t *testing.T) {
+	t.Run("no tasks directory: the question without a count", func(t *testing.T) {
 		s := newTestStore(t)
 		if err := os.RemoveAll(s.tasksDir); err != nil {
 			t.Fatal(err)
 		}
 		got, err := s.SessionLine(platformZCode, "sess_a")
-		if want := "[bonsai] no session task · follow Bonsai Workflow Instructions → /bonsai-start"; err != nil || got != want {
+		if want := "[bonsai] no session task · ask whether to start a task to track this work → /bonsai-start"; err != nil || got != want {
 			t.Errorf("SessionLine = %q, %v; want %q", got, err, want)
 		}
 	})
