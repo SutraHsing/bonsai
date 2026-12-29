@@ -1,0 +1,8 @@
+{
+  "status": "finished",
+  "title": "Show bound coding agents and session IDs in the OpenChamber panel",
+  "base": "d430650f9d0e7bbb9fbb87f052e2a5c588b92a57",
+  "branch": "openchamber-agent-badges",
+  "worktree": "../bonsai-worktrees/12-29-openchamber-agent-badges",
+  "finishedAt": "2026-12-29T14:06:51+08:00"
+}
