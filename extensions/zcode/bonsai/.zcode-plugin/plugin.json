@@ -1,0 +1,26 @@
+{
+  "name": "bonsai",
+  "version": "0.1.0",
+  "description": "A side panel for the session's Bonsai task: status, phase track, worktree, task docs, and the project's unfinished tasks",
+  "mcpServers": {
+    "bonsai": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["${ZCODE_PLUGIN_ROOT}/server.mjs"],
+      "cwd": "${ZCODE_PROJECT_DIR}",
+      "env": { "ZCODE_WORKSPACE_ROOT": "${ZCODE_PROJECT_DIR}" }
+    }
+  },
+  "ui": {
+    "surfaces": [
+      {
+        "id": "bonsai",
+        "title": { "en-US": "Bonsai", "zh-CN": "Bonsai" },
+        "icon": "file-text",
+        "server": "bonsai",
+        "resourceUri": "ui://bonsai/panel.html",
+        "availability": "session"
+      }
+    ]
+  }
+}

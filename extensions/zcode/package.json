@@ -1,0 +1,15 @@
+{
+  "name": "bonsai-zcode",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ZCode plugin: a side panel for the session's Bonsai task",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test test/launcher.test.mjs test/manifest.test.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "markdown-it": "15.2.2"
+  }
+}

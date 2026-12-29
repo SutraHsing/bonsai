@@ -1,0 +1,16 @@
+{
+  "name": "bonsai-plugins",
+  "plugins": [
+    {
+      "name": "bonsai",
+      "source": "./bonsai",
+      "version": "0.1.0",
+      "description": "A side panel for the session's Bonsai task: status, phase track, worktree, task docs, and the project's unfinished tasks",
+      "displayName": "Bonsai",
+      "displayName_i18n": { "zh-CN": "Bonsai" },
+      "description_i18n": {
+        "zh-CN": "侧栏面板，显示当前会话的 Bonsai 任务：状态、阶段轨迹、worktree、任务文档和项目的未完成任务"
+      }
+    }
+  ]
+}
