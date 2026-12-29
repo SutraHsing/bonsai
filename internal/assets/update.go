@@ -464,7 +464,8 @@ func mergeCodexAgent(disk, embedded []byte) ([]byte, bool) {
 
 // simpleTOMLAssignment recognizes a top-level simple assignment: an ASCII
 // letters/digits/underscore/hyphen key, optional whitespace, '=', and a
-// non-empty single-line value. Quoted keys and multiline strings report false.
+// non-empty single-line value that is the only pair on the line. Quoted keys
+// and multiline strings report false.
 func simpleTOMLAssignment(line string) (string, bool) {
 	if line == "" || line[0] == ' ' || line[0] == '\t' {
 		return "", false
@@ -479,10 +480,48 @@ func simpleTOMLAssignment(line string) (string, bool) {
 	}
 	value := strings.TrimSpace(line[eq+1:])
 	if value == "" || strings.HasPrefix(value, "=") ||
-		strings.HasPrefix(value, `"""`) || strings.HasPrefix(value, `'''`) {
+		strings.HasPrefix(value, `"""`) || strings.HasPrefix(value, `'''`) ||
+		!singleTOMLValue(value) {
 		return "", false
 	}
 	return key, true
+}
+
+// singleTOMLValue reports whether value has no bare '=' outside quoted
+// strings, comments and bracketed values, so the line holds one pair.
+func singleTOMLValue(value string) bool {
+	var quote byte
+	depth := 0
+	for i := 0; i < len(value); i++ {
+		c := value[i]
+		if quote != 0 {
+			if quote == '"' && c == '\\' {
+				i++
+				continue
+			}
+			if c == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch c {
+		case '"', '\'':
+			quote = c
+		case '#':
+			return true
+		case '[', '{':
+			depth++
+		case ']', '}':
+			if depth > 0 {
+				depth--
+			}
+		case '=':
+			if depth == 0 {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func simpleTOMLKey(key string) bool {

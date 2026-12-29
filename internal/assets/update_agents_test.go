@@ -344,6 +344,7 @@ func TestUpdateAgentPreservesLocalFrontmatterCodex(t *testing.T) {
 			{"non-assignment line", "name = \"worker\"\ndescription = \"Worker v1.\"\nforeign\ndeveloper_instructions = \"Old body.\\n\"\n"},
 			{"missing managed key", "name = \"worker\"\ndescription = \"Worker v1.\"\n"},
 			{"duplicate managed key", "name = \"worker\"\nname = \"again\"\ndescription = \"Worker v1.\"\ndeveloper_instructions = \"Old body.\\n\"\n"},
+			{"second assignment on one line", "name = \"worker\"\ndescription = \"Worker v1.\"\ndeveloper_instructions = \"Old body.\\n\" local = \"x\"\n"},
 			{"quoted key", "\"name\" = \"worker\"\ndescription = \"Worker v1.\"\ndeveloper_instructions = \"Old body.\\n\"\n"},
 			{"empty assignment value", "name =\ndescription = \"Worker v1.\"\ndeveloper_instructions = \"Old body.\\n\"\n"},
 			{"multiline string", "name = \"worker\"\ndescription = \"Worker v1.\"\ndeveloper_instructions = \"\"\"\nOld body.\n\"\"\"\n"},
