@@ -41,7 +41,10 @@ const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
 // bonsai mcp exits at stdin's end or on a failed write.
 async function buildBonsai(t) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "bonsai-openchamber-bin-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  // Killing the service leaves its wrappers and their bonsai children to end
+  // on their own once their stdin closes, and Windows refuses to unlink an
+  // executable that is still running; retry the removal while they finish.
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const real = path.join(dir, "real", `bonsai${exe}`);
   await new Promise((resolve, reject) => {
     execFile("go", ["build", "-o", real, "./cmd/bonsai"], { cwd: repo }, (error, _out, stderr) => {
