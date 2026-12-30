@@ -77,9 +77,8 @@ function taskCard(snapshot, ui) {
 	return card("Task", ...body);
 }
 
-// The five phases: a mark and the stage name each — a row of only marks told
-// the user nothing about what had passed and what was to come. The current
-// one is bold and carries the phase skill after its name.
+// The five phases: a mark and the stage name each. The current one carries the
+// phase skill after its name.
 function trackRow(task) {
 	return h(
 		"ol",
@@ -178,15 +177,18 @@ function docItem(artifact, ui) {
 }
 
 function tasksCard(snapshot, ui) {
+	// An id is document-wide, so the tooltips of every task in the card are
+	// numbered together: a badge's aria-describedby must find its own list.
+	let tooltipCount = 0;
+	const nextTooltipId = () => `platform-tip-${++tooltipCount}`;
 	const body =
 		snapshot.tasks.length > 0
-			? h("ul", { class: "tasks" }, snapshot.tasks.map((task) => taskItem(task, ui)))
+			? h("ul", { class: "tasks" }, snapshot.tasks.map((task) => taskItem(task, ui, nextTooltipId)))
 			: h("p", { class: "note" }, "No unfinished tasks.");
 	return card("Unfinished tasks", body);
 }
 
-function taskItem(task, ui) {
-	let tooltipCount = 0; // tooltip ids only need to differ within one tree
+function taskItem(task, ui, nextTooltipId) {
 	const expanded = (task.platforms ?? []).filter((group) => ui.expandedPlatforms.has(platformKey(task.dir, group.platform)));
 	return h(
 		"li",
@@ -196,7 +198,7 @@ function taskItem(task, ui) {
 			{ class: "task-head" },
 			h("span", { class: "dir" }, task.dir),
 			h("span", { class: "status" }, task.status || "—"),
-			platformsView(task, ui, () => `platform-tip-${++tooltipCount}`),
+			platformsView(task, ui, nextTooltipId),
 		),
 		h("span", { class: "title" }, task.title || ""),
 		expanded.map((group) => sessionGroup(group, ui)),

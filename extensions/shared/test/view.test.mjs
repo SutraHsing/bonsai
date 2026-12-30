@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { cards, h } from "../src/view.js";
 
-// The element tree, without a DOM: design.md section 8's cases, asserted on
-// the plain objects h and cards build. The hosts turn the same objects into
-// DOM with dom.js.
+// The element tree, without a DOM: the shared view's cases, asserted on the
+// plain objects h and cards build. The hosts turn the same objects into DOM
+// with dom.js.
 
 // --- tree helpers ---------------------------------------------------------
 
@@ -227,6 +227,33 @@ test("a task without platforms shows none, and the copy feedback lands on the ri
   const copied = withClass(card, "small").find((b) => text(b) === "Copy failed");
   assert.ok(copied, "the copied feedback is on the session's copy button");
   assert.equal(withClass(card, "bound").length, 1);
+});
+
+test("every tooltip has its own id, and each badge describes its own tooltip", () => {
+  // An id is document-wide: with one counter per task, the second task's badge
+  // would describe the first task's session list.
+  const group = (platform, label, id) => ({ platform, label, sessions: [{ id, current: false }] });
+  const snapshot = boundSnapshot({
+    tasks: [
+      { dir: "12-28-a", title: "A", status: "planning", bound: false, platforms: [group("zcode", "ZCode", "za"), group("claude", "Claude Code", "ca")] },
+      { dir: "12-28-b", title: "B", status: "planning", bound: false, platforms: [group("zcode", "ZCode", "zb")] },
+      { dir: "12-28-c", title: "C", status: "planning", bound: false, platforms: [group("opencode", "OpenCode", "oc")] },
+    ],
+  });
+  const card = cards(snapshot, ui())[3];
+  const ids = withClass(card, "tooltip").map((tip) => tip.props.id);
+  assert.equal(new Set(ids).size, ids.length, `tooltip ids are unique across the card: ${ids.join(", ")}`);
+  const expected = { "12-28-a": ["za", "ca"], "12-28-b": ["zb"], "12-28-c": ["oc"] };
+  const items = byTag(card, "li").filter((li) => withClass(li, "task-head").length > 0);
+  assert.equal(items.length, 3);
+  for (const item of items) {
+    const dir = text(withClass(item, "dir")[0]);
+    const tips = withClass(item, "tooltip");
+    assert.deepEqual(tips.map(text), expected[dir], `${dir}: its tooltips hold its own session ids`);
+    for (const badge of byTag(item, "button").filter((b) => b.props.class === "platform")) {
+      assert.ok(tips.some((tip) => tip.props.id === badge.props["aria-describedby"]), `${dir}: the badge describes one of its own tooltips`);
+    }
+  }
 });
 
 test("empty lists read as sentences", () => {

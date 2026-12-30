@@ -7126,11 +7126,12 @@
     return item;
   }
   function tasksCard(snapshot2, ui2) {
-    const body = snapshot2.tasks.length > 0 ? h("ul", { class: "tasks" }, snapshot2.tasks.map((task) => taskItem(task, ui2))) : h("p", { class: "note" }, "No unfinished tasks.");
+    let tooltipCount = 0;
+    const nextTooltipId = () => `platform-tip-${++tooltipCount}`;
+    const body = snapshot2.tasks.length > 0 ? h("ul", { class: "tasks" }, snapshot2.tasks.map((task) => taskItem(task, ui2, nextTooltipId))) : h("p", { class: "note" }, "No unfinished tasks.");
     return card("Unfinished tasks", body);
   }
-  function taskItem(task, ui2) {
-    let tooltipCount = 0;
+  function taskItem(task, ui2, nextTooltipId) {
     const expanded = (task.platforms ?? []).filter((group) => ui2.expandedPlatforms.has(platformKey(task.dir, group.platform)));
     return h(
       "li",
@@ -7140,7 +7141,7 @@
         { class: "task-head" },
         h("span", { class: "dir" }, task.dir),
         h("span", { class: "status" }, task.status || "\u2014"),
-        platformsView(task, ui2, () => `platform-tip-${++tooltipCount}`)
+        platformsView(task, ui2, nextTooltipId)
       ),
       h("span", { class: "title" }, task.title || ""),
       expanded.map((group) => sessionGroup(group, ui2))
