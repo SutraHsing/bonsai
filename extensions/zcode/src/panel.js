@@ -230,8 +230,10 @@ function render() {
 	root.replaceChildren(...views);
 }
 
-// Markdown links never navigate the sandboxed frame; only http(s) URLs are
-// handed to the window to open.
+// Markdown links never navigate the sandboxed frame, and the frame's sandbox
+// has no allow-popups, so window.open would be refused in silence. An http(s)
+// URL goes to the host as ui/open-link instead; the host opens it in the
+// browser and refuses every other scheme.
 root.addEventListener("click", (event) => {
 	const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
 	if (link === null) return;
@@ -243,7 +245,7 @@ root.addEventListener("click", (event) => {
 		return;
 	}
 	if (url.protocol === "http:" || url.protocol === "https:") {
-		window.open(url.href, "_blank", "noopener");
+		request("ui/open-link", { url: url.href });
 	}
 });
 

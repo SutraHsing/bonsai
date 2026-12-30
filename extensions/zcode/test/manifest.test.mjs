@@ -76,3 +76,10 @@ test("panel.html: the inline script parses as a classic script", () => {
   );
   assert.doesNotMatch(page.slice(start, end), /^\s*(import|export)\s/m);
 });
+
+test("panel.html: a link opens through the host, never through window.open", () => {
+  // The frame's sandbox has no allow-popups, so window.open is refused in
+  // silence; an http(s) link goes to the host as ui/open-link instead.
+  assert.ok(page.includes('"ui/open-link"'), "the page sends ui/open-link");
+  assert.equal(page.includes("window.open("), false, "the page never calls window.open");
+});

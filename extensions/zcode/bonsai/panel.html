@@ -6317,7 +6317,7 @@ code {
       return;
     }
     if (url.protocol === "http:" || url.protocol === "https:") {
-      window.open(url.href, "_blank", "noopener");
+      request("ui/open-link", { url: url.href });
     }
   });
   async function start() {
