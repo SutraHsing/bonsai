@@ -168,9 +168,8 @@ function fakeHost(cleanups) {
   });
 }
 
-// nodeArgs go before the bundle: the one use is a --require preload.
-function spawnService(cleanups, env, nodeArgs = []) {
-  const child = spawn(process.execPath, [...nodeArgs, serviceMain], { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+function spawnService(cleanups, env) {
+	const child = spawn(process.execPath, [serviceMain], { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
   let output = "";
   child.stdout.on("data", (chunk) => {
     output += chunk;
@@ -350,8 +349,7 @@ test("service", { timeout: 120_000 }, async (t) => {
   const query = (params) => ({ directory: root, ...params });
 
   // Emits are counted per directory: every suite leaves its own projects'
-  // emits in the record. The pause first lets a previous change's last event
-  // land, so the count starts clean.
+  // emits in the record.
   function emitsFor(directory) {
     return host.calls.filter((c) => c.method === "panels.emit" && c.input?.data?.directory === directory).length;
   }
@@ -365,6 +363,8 @@ test("service", { timeout: 120_000 }, async (t) => {
     }
   }
 
+  // The pause first lets a previous change's last event land, so the count
+  // starts clean.
   async function expectEmit(action, directory = root) {
     await sleep(300);
     const before = emitsFor(directory);
@@ -450,6 +450,17 @@ test("service", { timeout: 120_000 }, async (t) => {
     const expected = await state(query({ sessionID: "ses_ok" }));
     assert.deepEqual(await state(query({ sessionID: "ses_ok", name: "prd.md", task: "12-27-other", foo: "bar" })), expected);
     assert.equal((await call(port, "/health", { params: { token: "x", directory: "y" } })).status, 200);
+  });
+
+  await t.test("/state and /artifact: a directory the OS cannot name is 500, and the service lives on", async () => {
+    // Absolute by path's rule, but holding a NUL byte: the spawn throws at
+    // once rather than failing later, and the service answers like any other
+    // failure of its own instead of ending.
+    const internal = { status: 500, body: { error: "internal" }, text: '{"error":"internal"}' };
+    assert.deepEqual(await call(port, "/state", { params: { directory: "/a\0b" } }), internal);
+    assert.deepEqual(await call(port, "/artifact", { params: { directory: "/a\0b", task: "12-27-demo", name: "prd.md" } }), internal);
+    assert.equal((await call(port, "/health")).status, 200);
+    assert.equal(service.child.exitCode, null);
   });
 
   await t.test("/artifact serves a doc from a project no /state ever asked about", async () => {

@@ -257,53 +257,60 @@ function createServiceServer(children, token) {
 		const url = parseURL(req.url);
 		if (req.method !== "GET" || url === null) return send(res, 404, { error: "not-found" });
 		const param = (name) => url.searchParams.get(name);
-		switch (url.pathname) {
-			case "/health":
-				return send(res, 200, { ok: true });
-			case "/state": {
-				const directory = param("directory");
-				if (directory === null || !path.isAbsolute(directory)) return send(res, 400, { error: "bad-directory" });
-				// The subprocess and its watch are asked for before the answer, so
-				// a project that was never asked about is watched from now on.
-				const project = children.touch(directory);
-				return children.request(project, "tools/call", {
-					name: "bonsai_state",
-					arguments: {},
-					_meta: { session_id: param("sessionID") ?? "" },
-				})
-					.then((reply) => send(res, 200, reply.result?.structuredContent))
-					.catch((failure) => sendFailure(res, failure));
-			}
-			case "/artifact": {
-				const directory = param("directory");
-				const task = param("task");
-				const name = param("name");
-				if (
-					directory === null ||
-					!path.isAbsolute(directory) ||
-					task === null ||
-					!plainTaskDir(task) ||
-					name === null ||
-					!DOC_NAMES.includes(name)
-				) {
-					return send(res, 400, { error: "bad-request" });
-				}
-				const project = children.touch(directory);
-				return children.request(project, "tools/call", { name: "bonsai_doc", arguments: { task, name } })
-					.then((reply) => {
-						const result = reply.result;
-						if (result?.isError) {
-							const code = result.content?.[0]?.text ?? "";
-							if (code === "not-found") return send(res, 404, { error: "not-found" });
-							if (code === "file-too-large") return send(res, 413, { error: "file-too-large" });
-							return send(res, 500, { error: "internal" });
-						}
-						return send(res, 200, result.structuredContent);
+		// A spawn can throw at once — a directory holding a byte the OS cannot
+		// name — and that is the one failure here that does not arrive as a
+		// rejection. Uncaught, it would end the service, and every panel with it.
+		try {
+			switch (url.pathname) {
+				case "/health":
+					return send(res, 200, { ok: true });
+				case "/state": {
+					const directory = param("directory");
+					if (directory === null || !path.isAbsolute(directory)) return send(res, 400, { error: "bad-directory" });
+					// The subprocess and its watch are asked for before the answer, so
+					// a project that was never asked about is watched from now on.
+					const project = children.touch(directory);
+					return children.request(project, "tools/call", {
+						name: "bonsai_state",
+						arguments: {},
+						_meta: { session_id: param("sessionID") ?? "" },
 					})
-					.catch((failure) => sendFailure(res, failure));
+						.then((reply) => send(res, 200, reply.result?.structuredContent))
+						.catch((failure) => sendFailure(res, failure));
+				}
+				case "/artifact": {
+					const directory = param("directory");
+					const task = param("task");
+					const name = param("name");
+					if (
+						directory === null ||
+						!path.isAbsolute(directory) ||
+						task === null ||
+						!plainTaskDir(task) ||
+						name === null ||
+						!DOC_NAMES.includes(name)
+					) {
+						return send(res, 400, { error: "bad-request" });
+					}
+					const project = children.touch(directory);
+					return children.request(project, "tools/call", { name: "bonsai_doc", arguments: { task, name } })
+						.then((reply) => {
+							const result = reply.result;
+							if (result?.isError) {
+								const code = result.content?.[0]?.text ?? "";
+								if (code === "not-found") return send(res, 404, { error: "not-found" });
+								if (code === "file-too-large") return send(res, 413, { error: "file-too-large" });
+								return send(res, 500, { error: "internal" });
+							}
+							return send(res, 200, result.structuredContent);
+						})
+						.catch((failure) => sendFailure(res, failure));
+				}
+				default:
+					return send(res, 404, { error: "not-found" });
 			}
-			default:
-				return send(res, 404, { error: "not-found" });
+		} catch {
+			return send(res, 500, { error: "internal" });
 		}
 	});
 }

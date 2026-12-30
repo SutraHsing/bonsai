@@ -387,40 +387,44 @@ function createServiceServer(children2, token2) {
     const url = parseURL(req.url);
     if (req.method !== "GET" || url === null) return send(res, 404, { error: "not-found" });
     const param = (name) => url.searchParams.get(name);
-    switch (url.pathname) {
-      case "/health":
-        return send(res, 200, { ok: true });
-      case "/state": {
-        const directory = param("directory");
-        if (directory === null || !path.isAbsolute(directory)) return send(res, 400, { error: "bad-directory" });
-        const project = children2.touch(directory);
-        return children2.request(project, "tools/call", {
-          name: "bonsai_state",
-          arguments: {},
-          _meta: { session_id: param("sessionID") ?? "" }
-        }).then((reply) => send(res, 200, reply.result?.structuredContent)).catch((failure) => sendFailure(res, failure));
-      }
-      case "/artifact": {
-        const directory = param("directory");
-        const task = param("task");
-        const name = param("name");
-        if (directory === null || !path.isAbsolute(directory) || task === null || !plainTaskDir(task) || name === null || !DOC_NAMES.includes(name)) {
-          return send(res, 400, { error: "bad-request" });
+    try {
+      switch (url.pathname) {
+        case "/health":
+          return send(res, 200, { ok: true });
+        case "/state": {
+          const directory = param("directory");
+          if (directory === null || !path.isAbsolute(directory)) return send(res, 400, { error: "bad-directory" });
+          const project = children2.touch(directory);
+          return children2.request(project, "tools/call", {
+            name: "bonsai_state",
+            arguments: {},
+            _meta: { session_id: param("sessionID") ?? "" }
+          }).then((reply) => send(res, 200, reply.result?.structuredContent)).catch((failure) => sendFailure(res, failure));
         }
-        const project = children2.touch(directory);
-        return children2.request(project, "tools/call", { name: "bonsai_doc", arguments: { task, name } }).then((reply) => {
-          const result = reply.result;
-          if (result?.isError) {
-            const code = result.content?.[0]?.text ?? "";
-            if (code === "not-found") return send(res, 404, { error: "not-found" });
-            if (code === "file-too-large") return send(res, 413, { error: "file-too-large" });
-            return send(res, 500, { error: "internal" });
+        case "/artifact": {
+          const directory = param("directory");
+          const task = param("task");
+          const name = param("name");
+          if (directory === null || !path.isAbsolute(directory) || task === null || !plainTaskDir(task) || name === null || !DOC_NAMES.includes(name)) {
+            return send(res, 400, { error: "bad-request" });
           }
-          return send(res, 200, result.structuredContent);
-        }).catch((failure) => sendFailure(res, failure));
+          const project = children2.touch(directory);
+          return children2.request(project, "tools/call", { name: "bonsai_doc", arguments: { task, name } }).then((reply) => {
+            const result = reply.result;
+            if (result?.isError) {
+              const code = result.content?.[0]?.text ?? "";
+              if (code === "not-found") return send(res, 404, { error: "not-found" });
+              if (code === "file-too-large") return send(res, 413, { error: "file-too-large" });
+              return send(res, 500, { error: "internal" });
+            }
+            return send(res, 200, result.structuredContent);
+          }).catch((failure) => sendFailure(res, failure));
+        }
+        default:
+          return send(res, 404, { error: "not-found" });
       }
-      default:
-        return send(res, 404, { error: "not-found" });
+    } catch {
+      return send(res, 500, { error: "internal" });
     }
   });
 }
