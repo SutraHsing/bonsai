@@ -19,17 +19,18 @@ else
   npm='skipped (node not found)'
   echo "verify.sh: npm tests skipped, node not found"
 fi
-echo "== openchamber extension tests =="
-# The three files are named one by one: a glob with no match would let
-# node --test pass with nothing run. They need only node and the committed
-# files, not node_modules.
+echo "== extension tests =="
+# The five files are named one by one: a glob with no match would let
+# node --test pass with nothing run. They need node and go, not node_modules:
+# the service and launcher tests build the bonsai binary into a temporary
+# directory and put it first on the child's PATH.
 if command -v node >/dev/null 2>&1; then
-  if node --test extensions/openchamber/test/state.test.mjs extensions/openchamber/test/service.test.mjs extensions/openchamber/test/manifest.test.mjs; then echo "verify.sh: openchamber extension tests ok"; else ext=FAIL; echo "verify.sh: openchamber extension tests FAIL"; fi
+  if node --test extensions/shared/test/view.test.mjs extensions/zcode/test/launcher.test.mjs extensions/zcode/test/manifest.test.mjs extensions/openchamber/test/service.test.mjs extensions/openchamber/test/manifest.test.mjs; then echo "verify.sh: extension tests ok"; else ext=FAIL; echo "verify.sh: extension tests FAIL"; fi
 else
   ext='skipped (node not found)'
-  echo "verify.sh: openchamber extension tests skipped, node not found"
+  echo "verify.sh: extension tests skipped, node not found"
 fi
-echo "verify.sh: gofmt $gofmt · go vet $vet · go build $build · go test $test · npm tests $npm · openchamber extension tests $ext"
+echo "verify.sh: gofmt $gofmt · go vet $vet · go build $build · go test $test · npm tests $npm · extension tests $ext"
 case "$gofmt $vet $build $test $npm $ext" in
   'ok ok ok ok ok ok' | 'ok ok ok ok skipped (node not found) skipped (node not found)') exit 0 ;;
   *) exit 1 ;;
