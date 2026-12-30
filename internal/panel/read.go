@@ -250,8 +250,15 @@ func groupBindings(names []string, readRecord recordReader, readTask taskReader,
 			ids[id] = true
 		}
 	}
-	byTask := map[string]map[string][]string{}
+	// The ids are resolved in byte order, not in the map's order: the reads a
+	// scan makes should not depend on which way the iteration happens to go.
+	unique := make([]string, 0, len(ids))
 	for id := range ids {
+		unique = append(unique, id)
+	}
+	slices.Sort(unique)
+	byTask := map[string]map[string][]string{}
+	for _, id := range unique {
 		dir, record, ok := resolve(id, readRecord, readTask)
 		if !ok {
 			continue
