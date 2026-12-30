@@ -6,10 +6,10 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 
 // The extension package as OpenChamber 2.7.3 installs it: the manifest in
-// package.json, the panel page, and the two built files. The rules are the
-// SDK's own (packages/sdk/src/parse.ts and manifest.ts at 2.7.3), restated
-// here since the test must run without node_modules; whether the host's icon
-// table has the icon's name is the host's to say.
+// package.json, the panel page with its stylesheet, and the two built files.
+// The rules are the SDK's own (packages/sdk/src/parse.ts and manifest.ts at
+// 2.7.3), restated here since the test must run without node_modules; whether
+// the host's icon table has the icon's name is the host's to say.
 const extension = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const pkg = JSON.parse(readFileSync(path.join(extension, "package.json"), "utf8"));
 const read = (file) => readFileSync(path.join(extension, file), "utf8");
@@ -44,6 +44,7 @@ test("manifest: apiVersion 1, an engines range, one panel and one keep-running h
   assert.equal(isFile(service.entry), true, service.entry);
   assert.equal(service.runtime, "host");
   assert.equal(service.keepRunning, true, "keepRunning holds the service through idle stops, so an open panel keeps its watch");
+  assert.deepEqual(service.permissions.exec, ["bonsai"], "the service runs bonsai mcp, and the approval names it");
 });
 
 test("manifest: nothing beyond the panel and the service is declared", () => {
@@ -64,13 +65,21 @@ test("lockfile: pins the SDK, esbuild, and markdown-it the manifest's build was 
   }
 });
 
-test("panel/index.html: a root node, with main.js loaded after it", () => {
+test("panel/index.html: a root node, the stylesheet linked, main.js loaded after it", () => {
   const html = read("panel/index.html");
   const root = html.search(/<div[^>]*\bid="root"/);
   const script = html.search(/<script[^>]*\bsrc="\.?\/?main\.js"/);
   assert.ok(root >= 0, "a root element for the panel to render into");
   assert.ok(script > root, "main.js runs after the root exists");
   assert.doesNotMatch(html, /<script[^>]*\btype=["']module["']/, "a classic script: the frame cannot load a module");
+  assert.match(html, /<link[^>]*rel="stylesheet"[^>]*href="\.?\/?main\.css"/, "the shared stylesheet is linked");
+});
+
+test("panel/main.css: the shared stylesheet ships as its own file", () => {
+  const css = read("panel/main.css");
+  assert.ok(css.length > 0);
+  assert.match(css, /--bg:/, "the theme tokens a host overrides");
+  assert.match(css, /\.card\b/, "the card styles the shared view names");
 });
 
 test("panel/main.js: a non-empty classic script in IIFE form, marked as generated", () => {

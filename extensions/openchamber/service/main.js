@@ -2,7 +2,7 @@
 
 // src/service.js
 import { timingSafeEqual } from "node:crypto";
-import { readFileSync, readdirSync, statSync, watch } from "node:fs";
+import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import path from "node:path";
 
@@ -199,316 +199,129 @@ var QUOTA_PROVIDER_IDLE_MS = 10 * 6e4;
 var SURFACE_CONTROLLERS = ["none", "agent", "user"];
 var CONTROLLERS = new Set(SURFACE_CONTROLLERS);
 
-// src/state.js
-var STAGES = ["planning", "coding", "reviewing", "finishing", "finished"];
-var ARTIFACT_NAMES = ["prd.md", "design.md", "implement.md"];
-var SESSION_ID = /^[A-Za-z0-9_-]{1,128}$/;
-function validSessionID(id) {
-  return typeof id === "string" && SESSION_ID.test(id);
-}
-var PLATFORMS = [
-  { id: "claude", label: "Claude Code" },
-  { id: "opencode", label: "OpenCode" },
-  { id: "zcode", label: "ZCode" },
-  { id: "mcode", label: "MCode" },
-  { id: "workbuddy", label: "WorkBuddy" },
-  { id: "unknown", label: "Unknown" }
-];
-function bindingNames(id) {
-  return [
-    `opencode-${id}.json`,
-    `${id}.json`,
-    `zcode-${id}.json`,
-    `claude-${id}.json`,
-    `mcode-${id}.json`,
-    `workbuddy-${id}.json`
-  ];
-}
-function parseBindingFile(name) {
-  if (typeof name !== "string" || !name.endsWith(".json")) {
-    return null;
-  }
-  const stem = name.slice(0, -".json".length);
-  if (stem === "") {
-    return null;
-  }
-  for (const { id: platform } of PLATFORMS) {
-    if (platform === "unknown") continue;
-    const prefix = `${platform}-`;
-    if (stem.startsWith(prefix)) {
-      const id = stem.slice(prefix.length);
-      if (validSessionID(id)) {
-        return { platform, id };
-      }
-    }
-  }
-  return validSessionID(stem) ? { platform: "unknown", id: stem } : null;
-}
-function plainTaskDir(name) {
-  if (typeof name !== "string" || name === "" || name === "." || name === ".." || name === "archive") {
-    return false;
-  }
-  return !/[\\/]/.test(name) && !name.includes("\0");
-}
-function parseBinding(text) {
-  let value;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    return null;
-  }
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return null;
-  }
-  return typeof value.task === "string" ? { task: value.task } : null;
-}
-function parseTask(text) {
-  let value;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    return null;
-  }
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return null;
-  }
-  const task = {};
-  for (const field of ["status", "title", "base", "branch", "worktree", "finishedAt"]) {
-    const raw = value[field];
-    if (raw !== void 0 && raw !== null && typeof raw !== "string") {
-      return null;
-    }
-    task[field] = typeof raw === "string" ? raw : "";
-  }
-  task.statusKnown = STAGES.includes(task.status);
-  return task;
-}
-function isUnfinished(task) {
-  return task !== null && task.status !== "finished";
-}
-function firstRecord(id, readRecord) {
-  for (const name of bindingNames(id)) {
-    const text = readRecord(name);
-    if (typeof text === "string") {
-      return { name, text };
-    }
-  }
-  return null;
-}
-function resolveBinding(sessionID, readRecord, readTask) {
-  if (!validSessionID(sessionID)) {
-    return null;
-  }
-  const first = firstRecord(sessionID, readRecord);
-  if (first === null) {
-    return null;
-  }
-  const record = parseBinding(first.text);
-  if (record === null || !plainTaskDir(record.task)) {
-    return null;
-  }
-  const task = readTask(record.task);
-  return isUnfinished(task) ? { dir: record.task, task } : null;
-}
-function groupBindings(names, readRecord, readTask, sessionID) {
-  const ids = /* @__PURE__ */ new Set();
-  for (const name of names) {
-    const file = parseBindingFile(name);
-    if (file !== null) ids.add(file.id);
-  }
-  const byTask = /* @__PURE__ */ new Map();
-  for (const id of ids) {
-    const first = firstRecord(id, readRecord);
-    if (first === null) continue;
-    const record = parseBinding(first.text);
-    if (record === null || !plainTaskDir(record.task)) continue;
-    const task = readTask(record.task);
-    if (!isUnfinished(task)) continue;
-    const file = parseBindingFile(first.name);
-    const platform = file === null ? "unknown" : file.platform;
-    let platforms = byTask.get(record.task);
-    if (platforms === void 0) {
-      platforms = /* @__PURE__ */ new Map();
-      byTask.set(record.task, platforms);
-    }
-    let sessions = platforms.get(platform);
-    if (sessions === void 0) {
-      sessions = [];
-      platforms.set(platform, sessions);
-    }
-    sessions.push(id);
-  }
-  const grouped = /* @__PURE__ */ new Map();
-  for (const [task, platforms] of byTask) {
-    const listed = [];
-    for (const { id: platform, label } of PLATFORMS) {
-      const sessions = platforms.get(platform);
-      if (sessions === void 0) continue;
-      sessions.sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
-      listed.push({
-        platform,
-        label,
-        sessions: sessions.map((id) => ({ id, current: id === sessionID }))
-      });
-    }
-    grouped.set(task, listed);
-  }
-  return grouped;
-}
-function artifactPath(dir, name) {
-  return `.bonsai/tasks/${dir}/${name}`;
-}
-function listArtifacts(dir, exists) {
-  return ARTIFACT_NAMES.filter((name) => exists(name)).map((name) => ({ name, path: artifactPath(dir, name) }));
-}
-
 // src/service.js
 var TOPIC = "bonsai/changed";
-var MAX_ARTIFACT_LENGTH = 2e6;
+var STATE_RESOURCE = "ui://bonsai/state";
 var MAX_DIRECTORIES = 32;
 var DEBOUNCE_MS = 75;
-function readText(file) {
-  try {
-    return readFileSync(file, "utf8");
-  } catch {
-    return null;
-  }
+var REQUEST_TIMEOUT = 1e4;
+var DOC_NAMES = ["prd.md", "design.md", "implement.md"];
+function plainTaskDir(name) {
+  if (name === "" || name === "." || name === ".." || name === "archive") return false;
+  return !/[\\/]/.test(name) && !name.includes("\0");
 }
-function stat(file) {
-  try {
-    return statSync(file);
-  } catch {
-    return null;
+var ChildFailure = class extends Error {
+  constructor(kind) {
+    super(kind);
+    this.kind = kind;
   }
-}
-var isDirectory = (file) => stat(file)?.isDirectory() === true;
-var isFile = (file) => stat(file)?.isFile() === true;
-var byName = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b));
-function listTasks(tasksDir) {
-  let entries;
-  try {
-    entries = readdirSync(tasksDir, { withFileTypes: true });
-  } catch {
-    return { tasks: [], parsed: /* @__PURE__ */ new Map() };
-  }
-  const dirs = entries.filter((entry) => entry.isDirectory() && entry.name !== "archive").map((entry) => entry.name).sort(byName);
-  const tasks = [];
-  const parsed = /* @__PURE__ */ new Map();
-  for (const dir of dirs) {
-    const task = parseTask(readText(path.join(tasksDir, dir, "task.json")));
-    if (task !== null) parsed.set(dir, task);
-    if (isUnfinished(task)) {
-      tasks.push({ dir, task });
-    }
-  }
-  return { tasks, parsed };
-}
-function listRecordFiles(sessionsDir) {
-  try {
-    return readdirSync(sessionsDir, { withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => entry.name);
-  } catch {
-    return [];
-  }
-}
-function readState(directory, sessionID) {
-  const bonsai = path.join(directory, ".bonsai");
-  const snapshot = { directory, sessionID, project: isDirectory(bonsai), binding: null, task: null, tasks: [] };
-  if (!snapshot.project) {
-    return snapshot;
-  }
-  const sessions = path.join(bonsai, ".runtime", "sessions");
-  const tasksDir = path.join(bonsai, "tasks");
-  const binding = resolveBinding(
-    sessionID,
-    (name) => readText(path.join(sessions, name)),
-    (dir2) => parseTask(readText(path.join(tasksDir, dir2, "task.json")))
-  );
-  const { tasks: listed, parsed } = listTasks(tasksDir);
-  const bindings = groupBindings(
-    listRecordFiles(sessions),
-    (name) => readText(path.join(sessions, name)),
-    (dir2) => parsed.get(dir2) ?? null,
-    sessionID
-  );
-  const boundDir = binding?.dir ?? null;
-  const tasks = listed.map(({ dir: dir2, task: task2 }) => ({
-    dir: dir2,
-    title: task2.title,
-    status: task2.status,
-    bound: dir2 === boundDir,
-    platforms: bindings.get(dir2) ?? []
-  }));
-  if (binding === null) {
-    return { ...snapshot, tasks };
-  }
-  const { dir, task } = binding;
-  return {
-    ...snapshot,
-    binding: { task: dir },
-    task: {
-      dir,
-      title: task.title,
-      status: task.status,
-      base: task.base,
-      branch: task.branch,
-      worktree: task.worktree,
-      finishedAt: task.finishedAt,
-      statusKnown: task.statusKnown,
-      artifacts: listArtifacts(dir, (name) => isFile(path.join(tasksDir, dir, name)))
-    },
-    tasks
-  };
-}
-function readArtifact(directory, task, name) {
-  const file = path.join(directory, ".bonsai", "tasks", task, name);
-  const info = stat(file);
-  if (info === null || !info.isFile()) {
-    return { status: 404, body: { error: "not-found" } };
-  }
-  if (info.size > MAX_ARTIFACT_LENGTH * 3) {
-    return { status: 413, body: { error: "file-too-large" } };
-  }
-  const content = readText(file);
-  if (content === null) {
-    return { status: 404, body: { error: "not-found" } };
-  }
-  if (content.length > MAX_ARTIFACT_LENGTH) {
-    return { status: 413, body: { error: "file-too-large" } };
-  }
-  return { status: 200, body: { name, path: artifactPath(task, name), content } };
-}
-function fallbackDirs(bonsai) {
-  const runtime = path.join(bonsai, ".runtime");
-  const tasks = path.join(bonsai, "tasks");
-  const dirs = [bonsai, runtime, path.join(runtime, "sessions"), tasks];
-  try {
-    for (const entry of readdirSync(tasks, { withFileTypes: true })) {
-      if (entry.isDirectory() && entry.name !== "archive") {
-        dirs.push(path.join(tasks, entry.name));
-      }
-    }
-  } catch {
-  }
-  return dirs;
-}
-function createWatchers(emit) {
+};
+function createChildren(emit) {
   const projects = /* @__PURE__ */ new Map();
   const timers = /* @__PURE__ */ new Map();
   let clock = 0;
-  const closeInner = (project) => {
-    for (const watcher of project.inner) watcher.close();
-    project.inner = [];
-    project.watching = false;
-  };
-  const forget = (directory) => {
-    clearTimeout(timers.get(directory));
-    timers.delete(directory);
-    const project = projects.get(directory);
-    if (project === void 0) return;
-    project.root?.close();
-    closeInner(project);
-    projects.delete(directory);
-  };
+  function forget(project) {
+    for (const [directory, candidate] of projects) {
+      if (candidate === project) {
+        projects.delete(directory);
+        return;
+      }
+    }
+  }
+  function rawRequest(project, method, params) {
+    return new Promise((resolve, reject) => {
+      const id = ++project.seq;
+      const timer = setTimeout(() => {
+        if (project.pending.delete(id)) {
+          reject(new ChildFailure("timeout"));
+          forget(project);
+          if (project.child.exitCode === null && project.child.signalCode === null) project.child.kill();
+        }
+      }, REQUEST_TIMEOUT);
+      project.pending.set(id, {
+        resolve: (reply) => {
+          clearTimeout(timer);
+          resolve(reply);
+        },
+        reject: (failure) => {
+          clearTimeout(timer);
+          reject(failure);
+        }
+      });
+      project.child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}
+`, (error) => {
+        if (error && project.pending.has(id)) {
+          project.pending.delete(id);
+          clearTimeout(timer);
+          reject(new ChildFailure("exit"));
+          forget(project);
+        }
+      });
+    });
+  }
+  async function request(project, method, params) {
+    await project.ready;
+    const reply = await rawRequest(project, method, params);
+    if (reply.error !== void 0) throw new ChildFailure("exit");
+    return reply;
+  }
+  function startChild(directory) {
+    const project = {
+      child: spawn("bonsai", ["mcp", "--directory", directory], { stdio: ["pipe", "pipe", "ignore"] }),
+      seq: 0,
+      pending: /* @__PURE__ */ new Map(),
+      // request id → { resolve, reject }
+      ready: null,
+      used: 0
+    };
+    let buffered = "";
+    project.child.stdout.on("data", (chunk) => {
+      buffered += chunk;
+      let index;
+      while ((index = buffered.indexOf("\n")) >= 0) {
+        const line = buffered.slice(0, index);
+        buffered = buffered.slice(index + 1);
+        let message;
+        try {
+          message = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        if (message.method === "notifications/resources/updated" && message.params?.uri === STATE_RESOURCE) {
+          changed(directory);
+          continue;
+        }
+        const waiter = project.pending.get(message.id);
+        if (waiter !== void 0) {
+          project.pending.delete(message.id);
+          waiter.resolve(message);
+        }
+      }
+    });
+    const fail = (kind) => {
+      for (const waiter of project.pending.values()) waiter.reject(new ChildFailure(kind));
+      project.pending.clear();
+    };
+    project.child.on("error", (error) => {
+      fail(error.code === "ENOENT" ? "missing" : "exit");
+      forget(project);
+    });
+    project.child.on("exit", () => {
+      fail("exit");
+      forget(project);
+    });
+    project.ready = (async () => {
+      await rawRequest(project, "initialize", { protocolVersion: "2025-06-18" });
+      project.child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}
+`);
+      await rawRequest(project, "resources/subscribe", { uri: STATE_RESOURCE });
+    })().catch((failure) => {
+      forget(project);
+      if (project.child.exitCode === null && project.child.signalCode === null) project.child.kill();
+      throw failure;
+    });
+    return project;
+  }
   const changed = (directory) => {
     clearTimeout(timers.get(directory));
     timers.set(
@@ -520,84 +333,29 @@ function createWatchers(emit) {
       }, DEBOUNCE_MS)
     );
   };
-  const start = (directory, target, options, onEvent) => {
-    let watcher;
-    try {
-      watcher = watch(target, options, onEvent);
-    } catch (error) {
-      return { watcher: null, error };
-    }
-    watcher.on("error", () => retire(directory, watcher));
-    return { watcher, error: null };
-  };
-  function retire(directory, watcher) {
-    const project = projects.get(directory);
-    if (project === void 0) return;
-    if (project.root === watcher) project.root = null;
-    else closeInner(project);
-    watcher.close();
-    align(directory);
-    changed(directory);
-  }
-  function onRoot(directory, filename) {
-    const project = projects.get(directory);
-    if (project === void 0) return;
-    const present = isDirectory(path.join(directory, ".bonsai"));
-    if (filename !== ".bonsai" && present === project.watching) return;
-    if (filename === ".bonsai") closeInner(project);
-    align(directory);
-    changed(directory);
-  }
-  function onInner(directory, rescan) {
-    const project = projects.get(directory);
-    if (project !== void 0 && (rescan || !isDirectory(path.join(directory, ".bonsai")))) {
-      closeInner(project);
-      align(directory);
-    }
-    changed(directory);
-  }
-  function align(directory) {
+  function touch(directory) {
     let project = projects.get(directory);
     if (project === void 0) {
-      project = { root: null, inner: [], watching: false, recursive: true, used: 0 };
+      project = startChild(directory);
       projects.set(directory, project);
     }
     project.used = ++clock;
     if (projects.size > MAX_DIRECTORIES) {
       let oldest = null;
       for (const [other, candidate] of projects) {
-        if (other !== directory && (oldest === null || candidate.used < oldest[1].used)) {
-          oldest = [other, candidate];
-        }
+        if (other !== directory && (oldest === null || candidate.used < oldest[1].used)) oldest = [other, candidate];
       }
-      if (oldest !== null) forget(oldest[0]);
-    }
-    if (project.root === null) {
-      project.root = start(directory, directory, { recursive: false }, (_event, filename) => onRoot(directory, filename)).watcher;
-    }
-    const bonsai = path.join(directory, ".bonsai");
-    if (!isDirectory(bonsai)) {
-      closeInner(project);
-      return;
-    }
-    if (project.watching) return;
-    if (project.recursive) {
-      const recursive = start(directory, bonsai, { recursive: true }, () => onInner(directory, false));
-      if (recursive.watcher !== null) {
-        project.inner.push(recursive.watcher);
-        project.watching = true;
-        return;
+      if (oldest !== null) {
+        const dropped = oldest[1];
+        projects.delete(oldest[0]);
+        dropped.child.kill();
+        for (const waiter of dropped.pending.values()) waiter.reject(new ChildFailure("exit"));
+        dropped.pending.clear();
       }
-      if (recursive.error?.code !== "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM") return;
-      project.recursive = false;
     }
-    for (const dir of fallbackDirs(bonsai)) {
-      const watcher = start(directory, dir, { recursive: false }, () => onInner(directory, true)).watcher;
-      if (watcher !== null) project.inner.push(watcher);
-    }
-    project.watching = project.inner.length > 0;
+    return project;
   }
-  return { align };
+  return { touch, request };
 }
 function send(res, status, body) {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
@@ -617,41 +375,52 @@ function parseURL(raw) {
     return null;
   }
 }
-function createServiceServer(watchers2, token2) {
+function sendFailure(res, failure) {
+  if (failure instanceof ChildFailure && failure.kind === "missing") {
+    return send(res, 500, { error: "bonsai-not-found" });
+  }
+  return send(res, 500, { error: "internal" });
+}
+function createServiceServer(children2, token2) {
   return createServer((req, res) => {
-    try {
-      if (!authorized(req, token2)) return send(res, 401, { error: "unauthorized" });
-      const url = parseURL(req.url);
-      if (req.method !== "GET" || url === null) return send(res, 404, { error: "not-found" });
-      const param = (name) => url.searchParams.get(name);
-      switch (url.pathname) {
-        case "/health":
-          return send(res, 200, { ok: true });
-        case "/state": {
-          const directory = param("directory");
-          if (directory === null || !path.isAbsolute(directory)) return send(res, 400, { error: "bad-directory" });
-          watchers2.align(directory);
-          return send(res, 200, readState(directory, param("sessionID") ?? ""));
+    if (!authorized(req, token2)) return send(res, 401, { error: "unauthorized" });
+    const url = parseURL(req.url);
+    if (req.method !== "GET" || url === null) return send(res, 404, { error: "not-found" });
+    const param = (name) => url.searchParams.get(name);
+    switch (url.pathname) {
+      case "/health":
+        return send(res, 200, { ok: true });
+      case "/state": {
+        const directory = param("directory");
+        if (directory === null || !path.isAbsolute(directory)) return send(res, 400, { error: "bad-directory" });
+        const project = children2.touch(directory);
+        return children2.request(project, "tools/call", {
+          name: "bonsai_state",
+          arguments: {},
+          _meta: { session_id: param("sessionID") ?? "" }
+        }).then((reply) => send(res, 200, reply.result?.structuredContent)).catch((failure) => sendFailure(res, failure));
+      }
+      case "/artifact": {
+        const directory = param("directory");
+        const task = param("task");
+        const name = param("name");
+        if (directory === null || !path.isAbsolute(directory) || task === null || !plainTaskDir(task) || name === null || !DOC_NAMES.includes(name)) {
+          return send(res, 400, { error: "bad-request" });
         }
-        case "/artifact": {
-          const directory = param("directory");
-          const task = param("task");
-          const name = param("name");
-          if (directory === null || !path.isAbsolute(directory) || task === null || !plainTaskDir(task) || name === null || !ARTIFACT_NAMES.includes(name)) {
-            return send(res, 400, { error: "bad-request" });
+        const project = children2.touch(directory);
+        return children2.request(project, "tools/call", { name: "bonsai_doc", arguments: { task, name } }).then((reply) => {
+          const result = reply.result;
+          if (result?.isError) {
+            const code = result.content?.[0]?.text ?? "";
+            if (code === "not-found") return send(res, 404, { error: "not-found" });
+            if (code === "file-too-large") return send(res, 413, { error: "file-too-large" });
+            return send(res, 500, { error: "internal" });
           }
-          const { status, body } = readArtifact(directory, task, name);
-          return send(res, status, body);
-        }
-        default:
-          return send(res, 404, { error: "not-found" });
+          return send(res, 200, result.structuredContent);
+        }).catch((failure) => sendFailure(res, failure));
       }
-    } catch {
-      if (res.headersSent) return res.end();
-      try {
-        send(res, 500, { error: "internal" });
-      } catch {
-      }
+      default:
+        return send(res, 404, { error: "not-found" });
     }
   });
 }
@@ -663,8 +432,8 @@ if (!Number.isInteger(port) || port < 1 || port > 65535 || !token) {
   process.exit(2);
 }
 var host = createServiceHost({ env });
-var watchers = createWatchers((directory) => host.emit(TOPIC, { directory }));
-var server = createServiceServer(watchers, token);
+var children = createChildren((directory) => host.emit(TOPIC, { directory }));
+var server = createServiceServer(children, token);
 server.on("error", (error) => {
   console.error(`bonsai-openchamber service: ${error.message}`);
   process.exit(1);

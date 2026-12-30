@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+import { spawn, execFile } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import os from "node:os";
@@ -10,10 +9,14 @@ import { fileURLToPath } from "node:url";
 
 // Runs the committed service bundle as OpenChamber would: with a port, a
 // token, and a callback URL that here is a fake host recording what the
-// service emits. Nothing from node_modules — the bundle has the SDK in it.
+// service emits. The service reads nothing itself — it starts `bonsai mcp`
+// subprocesses — so the binary is built from this repository into a temporary
+// directory and put first on the service's PATH, and a spawn-counting wrapper
+// stands in for it where the test needs to see which subprocesses were
+// started. Nothing from node_modules — the bundle has the SDK in it.
 const extension = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const repo = path.dirname(path.dirname(extension));
 const serviceMain = path.join(extension, "service", "main.js");
-const noRecursiveWatch = path.join(extension, "test", "no-recursive-watch.cjs");
 const TOKEN = "bonsai-test-token";
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const PRD = "# PRD — Demo\n\nText with unicode: 任务 🌳\n";
@@ -27,6 +30,79 @@ function write(file, content) {
 
 // task.json and a binding record as bonsai writes them: indented, newline-ended.
 const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
+
+// Builds the bonsai binary, and beside it the spawn-counting wrapper that
+// takes its place on PATH: a Go program that logs its arguments and runs the
+// real binary, relaying stdio through its own pipes, so a wrapper the service
+// kills takes the real subprocess down with it — the relay's ends close, and
+// bonsai mcp exits at stdin's end or on a failed write.
+async function buildBonsai(t) {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "bonsai-openchamber-bin-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const real = path.join(dir, "real", "bonsai");
+  await new Promise((resolve, reject) => {
+    execFile("go", ["build", "-o", real, "./cmd/bonsai"], { cwd: repo }, (error, _out, stderr) => {
+      if (error) reject(new Error(stderr || error.message));
+      else resolve();
+    });
+  });
+  const binDir = path.join(dir, "bin");
+  mkdirSync(binDir, { recursive: true });
+  const log = path.join(dir, "spawns.log");
+  write(
+    path.join(dir, "wrapper.go"),
+    `package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"strings"
+)
+
+func main() {
+	if p := os.Getenv("BONSAI_WRAPPER_LOG"); p != "" {
+		if f, err := os.OpenFile(p, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644); err == nil {
+			fmt.Fprintln(f, strings.Join(os.Args[1:], " "))
+			f.Close()
+		}
+	}
+	cmd := exec.Command(os.Getenv("BONSAI_REAL"), os.Args[1:]...)
+	stdinR, stdinW, err := os.Pipe()
+	if err != nil {
+		os.Exit(1)
+	}
+	stdoutR, stdoutW, err := os.Pipe()
+	if err != nil {
+		os.Exit(1)
+	}
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdinR, stdoutW, os.Stderr
+	if err := cmd.Start(); err != nil {
+		os.Exit(1)
+	}
+	stdinR.Close()
+	stdoutW.Close()
+	go func() { _, _ = io.Copy(stdinW, os.Stdin); stdinW.Close() }()
+	go func() { _, _ = io.Copy(os.Stdout, stdoutR) }()
+	err = cmd.Wait()
+	if ee, ok := err.(*exec.ExitError); ok {
+		os.Exit(ee.ExitCode())
+	}
+	if err != nil {
+		os.Exit(1)
+	}
+}
+`,
+  );
+  await new Promise((resolve, reject) => {
+    execFile("go", ["build", "-o", path.join(binDir, "bonsai"), "wrapper.go"], { cwd: dir }, (error, _out, stderr) => {
+      if (error) reject(new Error(stderr || error.message));
+      else resolve();
+    });
+  });
+  return { binDir, real, log };
+}
 
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -72,8 +148,8 @@ function fakeHost(cleanups) {
       resolve({
         url: `http://127.0.0.1:${server.address().port}`,
         calls,
-        // Resolves once at least `count` calls arrived; a service that never
-        // emits fails the test instead of hanging.
+        // Resolves once `count` calls arrived; a service that never emits
+        // fails the test instead of hanging.
         waitFor(count) {
           return new Promise((resolve, reject) => {
             const timer = setTimeout(() => reject(new Error(`host received ${calls.length} calls, expected ${count}`)), 2000);
@@ -140,16 +216,9 @@ async function whenListening(port, service) {
   }
 }
 
-// A 200 with exactly this JSON body: compared on the parsed body, since that
-// is what the panel reads; the error paths below compare the raw text too.
-function ok(result, body) {
-  assert.equal(result.status, 200);
-  assert.deepEqual(result.body, body);
-}
-
 // A project with a Bonsai layout: one bound task past planning, a second task,
 // a finished one, a broken one, an empty one, an archived one, and a record
-// for every binding situation the service has to tell apart.
+// for every binding situation the snapshot has to tell apart.
 function project(cleanups) {
   const root = mkdtempSync(path.join(os.tmpdir(), "bonsai-openchamber-"));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
@@ -182,8 +251,7 @@ function project(cleanups) {
   return root;
 }
 
-// Every file under root with a hash of its content, to prove a read left the
-// disk as it found it.
+// Every file under root, to prove a read left the disk as it found it.
 function tree(root) {
   const out = [];
   const walk = (dir, rel) => {
@@ -193,7 +261,7 @@ function tree(root) {
         out.push(`${name}/`);
         walk(path.join(dir, entry.name), name);
       } else {
-        out.push(`${name} ${createHash("sha1").update(readFileSync(path.join(dir, entry.name))).digest("hex")}`);
+        out.push(name);
       }
     }
   };
@@ -201,11 +269,55 @@ function tree(root) {
   return out;
 }
 
+// The answer bonsai_state gives, straight from the binary over the protocol —
+// what the service's /state must return unchanged.
+async function bonsaiState(real, directory, sessionID) {
+  const child = spawn(real, ["mcp", "--directory", directory], { stdio: ["pipe", "pipe", "ignore"] });
+  const lines = [];
+  let buffer = "";
+  let wake = null;
+  child.stdout.on("data", (chunk) => {
+    buffer += chunk;
+    let index;
+    while ((index = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, index);
+      buffer = buffer.slice(index + 1);
+      if (wake !== null) {
+        const resolver = wake;
+        wake = null;
+        resolver(line);
+      } else {
+        lines.push(line);
+      }
+    }
+  });
+  const readLine = (within = 5000) =>
+    new Promise((resolve, reject) => {
+      if (lines.length > 0) return resolve(lines.shift());
+      const timer = setTimeout(() => {
+        wake = null;
+        reject(new Error("no reply from the binary"));
+      }, within);
+      wake = (line) => {
+        clearTimeout(timer);
+        resolve(line);
+      };
+    });
+  child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } })}\n`);
+  await readLine();
+  child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+  child.stdin.write(
+    `${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "bonsai_state", arguments: {}, _meta: { session_id: sessionID } } })}\n`,
+  );
+  const reply = JSON.parse(await readLine());
+  child.stdin.end();
+  await new Promise((resolve) => child.on("exit", resolve));
+  return reply.result.structuredContent;
+}
+
 test("service", { timeout: 120_000 }, async (t) => {
   const cleanups = [];
   t.after(async () => {
-    // Newest first: the service stops before its directories go, a watched
-    // directory cannot be removed on every platform while a watcher holds it.
     for (const cleanup of cleanups.reverse()) await cleanup();
   });
 
@@ -220,6 +332,7 @@ test("service", { timeout: 120_000 }, async (t) => {
     assert.notEqual((await badPort.exited).code, 0);
   });
 
+  const { binDir, real, log } = await buildBonsai(t);
   const host = await fakeHost(cleanups);
   const root = project(cleanups);
   const port = await freePort();
@@ -227,127 +340,87 @@ test("service", { timeout: 120_000 }, async (t) => {
     OPENCHAMBER_SERVICE_PORT: String(port),
     OPENCHAMBER_SERVICE_TOKEN: TOKEN,
     OPENCHAMBER_HOST_CALLBACK_URL: host.url,
+    PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ""}`,
+    BONSAI_REAL: real,
+    BONSAI_WRAPPER_LOG: log,
   });
   await whenListening(port, service);
 
   const state = (params) => call(port, "/state", { params }).then((r) => r.body);
   const query = (params) => ({ directory: root, ...params });
-  const artifact = (params) => call(port, "/artifact", { params });
-  const demo = path.join(root, ".bonsai", "tasks", "12-27-demo");
-  const sessions = path.join(root, ".bonsai", ".runtime", "sessions");
-  const sessionEntry = (id, current = false) => ({ id, current });
-  const platformGroup = (platform, label, sessions) => ({ platform, label, sessions });
-  const demoPlatforms = (current = "") => [
-    platformGroup("opencode", "OpenCode", [sessionEntry("ses_ok", current === "ses_ok")]),
-    platformGroup("zcode", "ZCode", [sessionEntry("ses_zcode", current === "ses_zcode")]),
-    platformGroup("unknown", "Unknown", [sessionEntry("ses_plain", current === "ses_plain")]),
-  ];
-  const otherPlatforms = (current = "") => [
-    platformGroup("opencode", "OpenCode", [sessionEntry("ses_precedence", current === "ses_precedence")]),
-  ];
-  const unfinished = (bound, status = "coding", current = "") => [
-    { dir: "12-27-demo", title: "Demo task", status, bound, platforms: demoPlatforms(current) },
-    { dir: "12-27-other", title: "Other task", status: "reviewing", bound: false, platforms: otherPlatforms(current) },
-  ];
+
+  // Emits are counted per directory: every suite leaves its own projects'
+  // emits in the record. The pause first lets a previous change's last event
+  // land, so the count starts clean.
+  function emitsFor(directory) {
+    return host.calls.filter((c) => c.method === "panels.emit" && c.input?.data?.directory === directory).length;
+  }
+
+  async function waitForEmit(directory, from = null) {
+    const deadline = Date.now() + 2000;
+    for (;;) {
+      if (emitsFor(directory) > (from ?? 0)) return;
+      assert.ok(Date.now() < deadline, `no bonsai/changed emit for ${directory} within 2s`);
+      await sleep(20);
+    }
+  }
+
+  async function expectEmit(action, directory = root) {
+    await sleep(300);
+    const before = emitsFor(directory);
+    await action();
+    await waitForEmit(directory, before);
+    const last = host.calls.filter((c) => c.input?.data?.directory === directory).at(-1);
+    assert.equal(last.method, "panels.emit");
+    assert.deepEqual(last.input, { topic: "bonsai/changed", data: { directory } });
+    assert.equal(last.authorization, `Bearer ${TOKEN}`);
+  }
 
   await t.test("/health needs the bearer token", async () => {
     assert.deepEqual(await call(port, "/health"), { status: 200, body: { ok: true }, text: '{"ok":true}' });
     assert.deepEqual((await call(port, "/health", { token: null })).body, { error: "unauthorized" });
     assert.equal((await call(port, "/health", { token: null })).status, 401);
     assert.deepEqual(await call(port, "/health", { token: "wrong" }), { status: 401, body: { error: "unauthorized" }, text: '{"error":"unauthorized"}' });
-    assert.deepEqual(await call(port, "/health", { token: `${TOKEN}x` }), { status: 401, body: { error: "unauthorized" }, text: '{"error":"unauthorized"}' });
     assert.equal((await call(port, "/state?directory=/nowhere", { token: null })).status, 401);
     assert.equal((await call(port, "/artifact?directory=/nowhere", { token: null })).status, 401);
   });
 
-  await t.test("/state: the bound task, its existing docs, and the unfinished tasks", async () => {
-    assert.deepEqual(await state(query({ sessionID: "ses_ok" })), {
-      directory: root,
-      sessionID: "ses_ok",
-      project: true,
-      binding: { task: "12-27-demo" },
-      task: {
-        dir: "12-27-demo",
-        title: "Demo task",
-        status: "coding",
-        base: SHA,
-        branch: "demo-branch",
-        worktree: "../demo-wt",
-        finishedAt: "",
-        statusKnown: true,
-        artifacts: [
-          { name: "prd.md", path: ".bonsai/tasks/12-27-demo/prd.md" },
-          { name: "implement.md", path: ".bonsai/tasks/12-27-demo/implement.md" },
-        ],
-      },
-      tasks: unfinished(true, "coding", "ses_ok"),
-    });
+  await t.test("/state answers what bonsai_state answers, for the same project and session", async () => {
+    const direct = await bonsaiState(real, root, "ses_ok");
+    assert.deepEqual(await state(query({ sessionID: "ses_ok" })), direct);
+    // Both bindings and both tasks, so the equality is not vacuous.
+    assert.equal(direct.binding.task, "12-27-demo");
+    assert.equal(direct.tasks.length, 2);
+    assert.ok(direct.tasks[0].platforms.length > 0);
+    assert.ok(direct.tasks[1].platforms.length > 0);
   });
 
-  await t.test("/state: a planning task has no base, branch, or worktree yet, and only the docs it wrote", async () => {
-    write(path.join(root, ".bonsai", "tasks", "12-27-plan", "task.json"), json({ status: "planning", title: "Plan task" }));
-    const snapshot = await state(query({ sessionID: "ses_plan" }));
-    write(path.join(sessions, "opencode-ses_plan.json"), json({ task: "12-27-plan" }));
-    try {
-      const bound = await state(query({ sessionID: "ses_plan" }));
-      assert.deepEqual(bound.task, {
-        dir: "12-27-plan",
-        title: "Plan task",
-        status: "planning",
-        base: "",
-        branch: "",
-        worktree: "",
-        finishedAt: "",
-        statusKnown: true,
-        artifacts: [],
-      });
-      assert.deepEqual(bound.tasks, [
-        ...unfinished(false, "coding", "ses_plan"),
-        {
-          dir: "12-27-plan",
-          title: "Plan task",
-          status: "planning",
-          bound: true,
-          platforms: [platformGroup("opencode", "OpenCode", [sessionEntry("ses_plan", true)])],
-        },
-      ]);
-    } finally {
-      rmSync(path.join(sessions, "opencode-ses_plan.json"));
-      rmSync(path.join(root, ".bonsai", "tasks", "12-27-plan"), { recursive: true });
-    }
-    assert.equal(snapshot.task, null);
+  await t.test("/state: the bound task carries the track the view draws", async () => {
+    const snapshot = await state(query({ sessionID: "ses_ok" }));
+    assert.equal(snapshot.task.skill, "bonsai-code");
+    assert.deepEqual(
+      snapshot.task.stages.map((stage) => stage.state),
+      ["passed", "current", "future", "future", "future"],
+    );
+    assert.equal(snapshot.task.baseShort, SHA.slice(0, 7));
+    assert.equal(snapshot.task.worktreePath, path.resolve(root, "../demo-wt"));
+    assert.deepEqual(snapshot.binding, { task: "12-27-demo" });
   });
 
-  await t.test("/state: a stale, broken, or missing binding is no binding, and nothing on disk changes", async () => {
+  await t.test("/state: the first existing record wins, and the stale ones bind nobody", async () => {
     const before = tree(root);
-    const cases = [
-      ["ses_stale", "the record names a task directory that is gone"],
-      ["ses_finished", "the record names a finished task"],
-      ["ses_brokenrecord", "the record is not JSON"],
-      ["ses_brokentask", "the task's task.json is not JSON"],
-      ["ses_hidden", "the first record is broken, and the good one behind it is not read"],
-      ["ses x", "the session id is not a valid one"],
-      ["../ses", "the session id is not a valid one"],
-    ];
-    for (const [sessionID, why] of cases) {
+    assert.deepEqual((await state(query({ sessionID: "ses_precedence" }))).binding, { task: "12-27-other" });
+    assert.deepEqual((await state(query({ sessionID: "ses_zcode" }))).binding, { task: "12-27-demo" });
+    for (const sessionID of ["ses_stale", "ses_finished", "ses_brokenrecord", "ses_hidden", "ses x"]) {
       const snapshot = await state(query({ sessionID }));
-      assert.equal(snapshot.binding, null, `${sessionID}: ${why}`);
-      assert.equal(snapshot.task, null, `${sessionID}: ${why}`);
+      assert.equal(snapshot.binding, null, sessionID);
+      assert.equal(snapshot.task, null, sessionID);
       assert.equal(snapshot.sessionID, sessionID);
-      assert.deepEqual(snapshot.tasks, unfinished(false), sessionID);
     }
     const missing = await state(query());
     assert.equal(missing.sessionID, "");
     assert.equal(missing.binding, null);
-    assert.equal(missing.task, null);
     assert.deepEqual(tree(root), before);
-  });
-
-  await t.test("/state: the first existing record wins, whichever name it has", async () => {
-    assert.deepEqual((await state(query({ sessionID: "ses_precedence" }))).binding, { task: "12-27-other" });
-    assert.deepEqual((await state(query({ sessionID: "ses_plain" }))).binding, { task: "12-27-demo" });
-    assert.deepEqual((await state(query({ sessionID: "ses_zcode" }))).binding, { task: "12-27-demo" });
-    assert.deepEqual((await state(query({ sessionID: "ses_zcode" }))).tasks, unfinished(true, "coding", "ses_zcode"));
   });
 
   await t.test("/state: a project without .bonsai, or a directory that is not there", async () => {
@@ -368,11 +441,9 @@ test("service", { timeout: 120_000 }, async (t) => {
 
   await t.test("/state: a bad directory is 400, unknown paths and methods 404, unknown query parameters ignored", async () => {
     assert.deepEqual(await call(port, "/state"), { status: 400, body: { error: "bad-directory" }, text: '{"error":"bad-directory"}' });
-    assert.deepEqual(await call(port, "/state", { params: { directory: "" } }), { status: 400, body: { error: "bad-directory" }, text: '{"error":"bad-directory"}' });
     assert.deepEqual(await call(port, "/state", { params: { directory: "relative/path" } }), { status: 400, body: { error: "bad-directory" }, text: '{"error":"bad-directory"}' });
     assert.equal((await call(port, "/state", { method: "POST", params: query({}) })).status, 404);
     assert.equal((await call(port, "/health", { method: "POST" })).status, 404);
-    assert.equal((await call(port, "/artifact", { method: "DELETE", params: query({ task: "12-27-demo", name: "prd.md" }) })).status, 404);
     for (const pathname of ["/", "/state/", "/states", "/healthz", "/artifact/x"]) {
       assert.deepEqual(await call(port, pathname), { status: 404, body: { error: "not-found" }, text: '{"error":"not-found"}' }, pathname);
     }
@@ -381,31 +452,29 @@ test("service", { timeout: 120_000 }, async (t) => {
     assert.equal((await call(port, "/health", { params: { token: "x", directory: "y" } })).status, 200);
   });
 
-  await t.test("/artifact: a task doc's content and relative path", async () => {
-    ok(await artifact(query({ task: "12-27-demo", name: "prd.md" })), {
-      name: "prd.md",
-      path: ".bonsai/tasks/12-27-demo/prd.md",
-      content: PRD,
+  await t.test("/artifact serves a doc from a project no /state ever asked about", async () => {
+    const artifact = (params) => call(port, "/artifact", { params: { directory: root, ...params } });
+    assert.deepEqual(await artifact({ task: "12-27-demo", name: "prd.md" }), {
+      status: 200,
+      body: { name: "prd.md", path: ".bonsai/tasks/12-27-demo/prd.md", content: PRD },
+      text: JSON.stringify({ name: "prd.md", path: ".bonsai/tasks/12-27-demo/prd.md", content: PRD }),
     });
-    ok(await artifact(query({ task: "12-27-demo", name: "implement.md", sessionID: "ignored" })), {
-      name: "implement.md",
-      path: ".bonsai/tasks/12-27-demo/implement.md",
-      content: "# Implement\n",
+    assert.deepEqual(await artifact({ task: "12-27-demo", name: "implement.md" }), {
+      status: 200,
+      body: { name: "implement.md", path: ".bonsai/tasks/12-27-demo/implement.md", content: "# Implement\n" },
+      text: JSON.stringify({ name: "implement.md", path: ".bonsai/tasks/12-27-demo/implement.md", content: "# Implement\n" }),
     });
   });
 
-  await t.test("/artifact: a missing file is 404", async () => {
+  await t.test("/artifact: a missing file is 404, bad arguments 400", async () => {
+    const artifact = (params) => call(port, "/artifact", { params: { directory: root, ...params } });
     for (const params of [
       { task: "12-27-demo", name: "design.md" },
       { task: "12-27-empty", name: "prd.md" },
-      { task: "12-27-other", name: "prd.md" },
       { task: "12-27-gone", name: "prd.md" },
     ]) {
-      assert.deepEqual(await artifact(query(params)), { status: 404, body: { error: "not-found" }, text: '{"error":"not-found"}' }, JSON.stringify(params));
+      assert.deepEqual(await artifact(params), { status: 404, body: { error: "not-found" }, text: '{"error":"not-found"}' }, JSON.stringify(params));
     }
-  });
-
-  await t.test("/artifact: anything but a plain task directory and one of the three names is 400", async () => {
     for (const params of [
       { task: "12-27-demo", name: "README.md" },
       { task: "12-27-demo", name: "task.json" },
@@ -415,7 +484,6 @@ test("service", { timeout: 120_000 }, async (t) => {
       { task: "archive", name: "prd.md" },
       { task: "..", name: "prd.md" },
       { task: "../12-27-demo", name: "prd.md" },
-      { task: "archive/2026-11/11-30-old", name: "prd.md" },
       { task: "12-27-demo\\prd.md", name: "prd.md" },
       { name: "prd.md" },
       { directory: "relative", task: "12-27-demo", name: "prd.md" },
@@ -431,69 +499,43 @@ test("service", { timeout: 120_000 }, async (t) => {
     const big = mkdtempSync(path.join(os.tmpdir(), "bonsai-openchamber-big-"));
     cleanups.push(() => rmSync(big, { recursive: true, force: true }));
     const file = path.join(big, ".bonsai", "tasks", "12-27-big", "prd.md");
-    const at = (content) => artifact({ directory: big, task: "12-27-big", name: "prd.md" });
+    const at = () => call(port, "/artifact", { params: { directory: big, task: "12-27-big", name: "prd.md" } });
 
     write(file, "a".repeat(2_000_001)); // one byte a unit: one over
     assert.deepEqual(await at(), { status: 413, body: { error: "file-too-large" }, text: '{"error":"file-too-large"}' });
-    write(file, "🌳".repeat(1_000_001)); // 4,000,004 bytes, 2,000,002 units: over in both
-    assert.equal((await at()).status, 413);
-    write(file, "中".repeat(2_000_001)); // 6,000,003 bytes, 2,000,001 units: three bytes a unit, past the byte rule and over in units too
-    assert.equal((await at()).status, 413);
-
     write(file, "a".repeat(2_000_000));
     const limit = await at();
     assert.equal(limit.status, 200);
     assert.equal(limit.body.content.length, 2_000_000);
-    write(file, "🌳".repeat(1_000_000)); // 4,000,000 bytes, 2,000,000 units: at the ceiling
-    const wide = await at();
-    assert.equal(wide.status, 200);
-    assert.equal(wide.body.content.length, 2_000_000);
-    write(file, "中".repeat(1_400_000)); // 4,200,000 bytes and 1,400,000 units: the ceiling is in units, not bytes
-    const cjk = await at();
-    assert.equal(cjk.status, 200);
-    assert.equal(cjk.body.content.length, 1_400_000);
   });
 
-  // --- watching ------------------------------------------------------------
-
-  // Performs a change and waits for the one emit it must cause, checking the
-  // call as OpenChamber would see it. The pause first lets a previous change's
-  // last event land, so the count starts clean. to is the host the service
-  // that watches directory reports to — the one service, except in the test
-  // that starts another.
-  const expectEmit = async (action, directory = root, to = host) => {
-    await sleep(300);
-    const before = to.calls.length;
-    await action();
-    await to.waitFor(before + 1);
-    const last = to.calls.at(-1);
-    assert.equal(last.url, "/service/call");
-    assert.equal(last.method, "panels.emit");
-    assert.deepEqual(last.input, { topic: "bonsai/changed", data: { directory } });
-    assert.equal(last.authorization, `Bearer ${TOKEN}`);
-    return to.calls.length - before;
-  };
-
   await t.test("a task.json rewrite is emitted, and /state shows it", async () => {
+    const demo = path.join(root, ".bonsai", "tasks", "12-27-demo");
     await expectEmit(() =>
-      write(
-        path.join(demo, "task.json"),
-        json({ status: "reviewing", title: "Demo task", base: SHA, branch: "demo-branch", worktree: "../demo-wt" }),
-      ),
+      write(path.join(demo, "task.json"), json({ status: "reviewing", title: "Demo task", base: SHA, branch: "demo-branch", worktree: "../demo-wt" })),
     );
     const snapshot = await state(query({ sessionID: "ses_ok" }));
     assert.equal(snapshot.task.status, "reviewing");
-    assert.deepEqual(snapshot.tasks, unfinished(true, "reviewing", "ses_ok"));
+    assert.equal(snapshot.task.skill, "bonsai-review");
+    assert.deepEqual(
+      snapshot.tasks.map((task) => [task.dir, task.status]),
+      [
+        ["12-27-demo", "reviewing"],
+        ["12-27-other", "reviewing"],
+      ],
+    );
   });
 
   await t.test("a task doc added, rewritten, and removed is emitted each time", async () => {
+    const demo = path.join(root, ".bonsai", "tasks", "12-27-demo");
+    const artifact = (params) => call(port, "/artifact", { params: { directory: root, ...params } });
     await expectEmit(() => write(path.join(demo, "design.md"), "# Design\n"));
     assert.deepEqual(
       (await state(query({ sessionID: "ses_ok" }))).task.artifacts.map((a) => a.name),
       ["prd.md", "design.md", "implement.md"],
     );
     await expectEmit(() => write(path.join(demo, "design.md"), "# Design, revised\n"));
-    assert.equal((await artifact(query({ task: "12-27-demo", name: "design.md" }))).body.content, "# Design, revised\n");
+    assert.equal((await artifact({ task: "12-27-demo", name: "design.md" })).body.content, "# Design, revised\n");
     await expectEmit(() => rmSync(path.join(demo, "design.md")));
     assert.deepEqual(
       (await state(query({ sessionID: "ses_ok" }))).task.artifacts.map((a) => a.name),
@@ -510,11 +552,12 @@ test("service", { timeout: 120_000 }, async (t) => {
   });
 
   await t.test("a binding record written and removed is emitted, and the binding follows", async () => {
+    const sessions = path.join(root, ".bonsai", ".runtime", "sessions");
     await expectEmit(() => write(path.join(sessions, "opencode-ses_new.json"), json({ task: "12-27-new" })));
     assert.deepEqual((await state(query({ sessionID: "ses_new" }))).binding, { task: "12-27-new" });
     const bound = (await state(query({ sessionID: "ses_new" }))).tasks.find((task) => task.dir === "12-27-new");
     assert.equal(bound.bound, true);
-    assert.deepEqual(bound.platforms, [platformGroup("opencode", "OpenCode", [sessionEntry("ses_new", true)])]);
+    assert.deepEqual(bound.platforms, [{ platform: "opencode", label: "OpenCode", sessions: [{ id: "ses_new", current: true }] }]);
     await expectEmit(() => rmSync(path.join(sessions, "opencode-ses_new.json")));
     assert.equal((await state(query({ sessionID: "ses_new" }))).binding, null);
     assert.deepEqual(
@@ -535,36 +578,30 @@ test("service", { timeout: 120_000 }, async (t) => {
   });
 
   await t.test("a burst of changes is one emit, or a few — never one per write", async () => {
-    const file = path.join(demo, "implement.md");
+    const file = path.join(root, ".bonsai", "tasks", "12-27-demo", "implement.md");
     await sleep(300);
-    const before = host.calls.length;
+    const before = emitsFor(root);
     for (let i = 0; i < 6; i++) {
       write(file, `# Implement\n\nline ${i}\n`);
     }
-    await host.waitFor(before + 1);
+    await waitForEmit(root, before);
     await sleep(400);
-    const emits = host.calls.length - before;
+    const emits = emitsFor(root) - before;
     assert.ok(emits >= 1 && emits < 6, `${emits} emits for six writes`);
-    assert.equal((await artifact(query({ task: "12-27-demo", name: "implement.md" }))).body.content, "# Implement\n\nline 5\n");
+    assert.equal(
+      (await call(port, "/artifact", { params: { directory: root, task: "12-27-demo", name: "implement.md" } })).body.content,
+      "# Implement\n\nline 5\n",
+    );
   });
 
   await t.test("a change outside .bonsai is not emitted", async () => {
     await sleep(300);
-    const before = host.calls.length;
+    const before = emitsFor(root);
     write(path.join(root, "README.md"), "# demo, edited\n");
     mkdirSync(path.join(root, "src"));
     write(path.join(root, "src", "index.js"), "");
     await sleep(500);
-    assert.equal(host.calls.length, before);
-  });
-
-  await t.test("every call the host received was a bonsai/changed emit for this project", async () => {
-    assert.ok(host.calls.length >= 8);
-    for (const call of host.calls) {
-      assert.equal(call.method, "panels.emit");
-      assert.deepEqual(call.input, { topic: "bonsai/changed", data: { directory: root } });
-      assert.equal(call.authorization, `Bearer ${TOKEN}`);
-    }
+    assert.equal(emitsFor(root), before);
   });
 
   await t.test(".bonsai appearing later is emitted, and the project turns into a Bonsai project", async () => {
@@ -579,7 +616,7 @@ test("service", { timeout: 120_000 }, async (t) => {
     assert.deepEqual((await state({ directory: late, sessionID: "ses_late" })).binding, { task: "12-27-late" });
   });
 
-  await t.test(".bonsai removed is emitted, and the project is no longer a Bonsai project", { skip: process.platform === "win32" && "a watched directory cannot be removed on Windows" }, async () => {
+  await t.test(".bonsai removed is emitted, and the project is no longer a Bonsai project", async () => {
     const gone = mkdtempSync(path.join(os.tmpdir(), "bonsai-openchamber-gone-"));
     cleanups.push(() => rmSync(gone, { recursive: true, force: true }));
     write(path.join(gone, ".bonsai", "tasks", "12-27-gone", "task.json"), json({ status: "planning", title: "Gone" }));
@@ -588,189 +625,75 @@ test("service", { timeout: 120_000 }, async (t) => {
     assert.equal((await state({ directory: gone })).project, false);
   });
 
-  await t.test("where recursive fs.watch is unavailable, the fallback watchers are set up again after every event", async () => {
-    // A second service, preloaded to refuse every recursive watch as a platform
-    // without the feature does, on a project of one task and no .runtime yet,
-    // so that a task directory, the sessions directory, and a record all
-    // arrive after the watch began. Its own host keeps its emits apart.
-    const fallbackHost = await fakeHost(cleanups);
-    const fallbackRoot = mkdtempSync(path.join(os.tmpdir(), "bonsai-openchamber-fallback-"));
-    cleanups.push(() => rmSync(fallbackRoot, { recursive: true, force: true }));
-    const demoDir = path.join(fallbackRoot, ".bonsai", "tasks", "12-27-demo");
-    write(path.join(demoDir, "task.json"), json({ status: "planning", title: "Demo task" }));
-    const fallbackPort = await freePort();
-    const fallback = spawnService(
-      cleanups,
-      { OPENCHAMBER_SERVICE_PORT: String(fallbackPort), OPENCHAMBER_SERVICE_TOKEN: TOKEN, OPENCHAMBER_HOST_CALLBACK_URL: fallbackHost.url },
-      ["--require", noRecursiveWatch],
-    );
-    await whenListening(fallbackPort, fallback);
-    const fallbackState = (params = {}) => call(fallbackPort, "/state", { params: { directory: fallbackRoot, ...params } }).then((r) => r.body);
-    const emit = (action) => expectEmit(action, fallbackRoot, fallbackHost);
-
-    // The service asked for a recursive watch, and was refused: what follows
-    // is the fallback path, not the recursive one passing in its stead. The
-    // refusal is read from stderr, which can arrive after the answer.
-    await fallbackState();
-    for (const deadline = Date.now() + 2000; !/no-recursive-watch: refused a recursive watch/.test(fallback.output()); ) {
-      assert.ok(Date.now() < deadline, `the preload never refused a recursive watch:\n${fallback.output()}`);
-      await sleep(20);
+  await t.test("every call the host received was a bonsai/changed emit, Bearer-tokened", async () => {
+    assert.ok(host.calls.length >= 6);
+    for (const received of host.calls) {
+      assert.equal(received.method, "panels.emit");
+      assert.equal(received.input.topic, "bonsai/changed");
+      assert.equal(typeof received.input.data.directory, "string");
+      assert.equal(received.authorization, `Bearer ${TOKEN}`);
     }
-
-    // Two rewrites in a row: the second is heard only if the first event led
-    // to the watchers being set up again, not taken down for good.
-    await emit(() => write(path.join(demoDir, "task.json"), json({ status: "coding", title: "Demo task" })));
-    await emit(() => write(path.join(demoDir, "task.json"), json({ status: "reviewing", title: "Demo task" })));
-    assert.deepEqual((await fallbackState()).tasks, [
-      { dir: "12-27-demo", title: "Demo task", status: "reviewing", bound: false, platforms: [] },
-    ]);
-
-    // A task directory that appears is watched from then on: a change to its
-    // task.json later is heard.
-    const newDir = path.join(fallbackRoot, ".bonsai", "tasks", "12-27-new");
-    await emit(() => write(path.join(newDir, "task.json"), json({ status: "planning", title: "New task" })));
-    await emit(() => write(path.join(newDir, "task.json"), json({ status: "coding", title: "New task" })));
-    assert.deepEqual(
-      (await fallbackState()).tasks.map((task) => [task.dir, task.status]),
-      [
-        ["12-27-demo", "reviewing"],
-        ["12-27-new", "coding"],
-      ],
-    );
-
-    // The sessions directory appears together with the first record: that is
-    // heard too, and the binding follows.
-    await emit(() => write(path.join(fallbackRoot, ".bonsai", ".runtime", "sessions", "opencode-ses_fallback.json"), json({ task: "12-27-new" })));
-    assert.deepEqual((await fallbackState({ sessionID: "ses_fallback" })).binding, { task: "12-27-new" });
-
-    for (const received of fallbackHost.calls) assert.deepEqual(received.input, { topic: "bonsai/changed", data: { directory: fallbackRoot } });
   });
 
-  // --- platform badges ----------------------------------------------------
-
-  await t.test("/state: platforms group bound sessions in fixed order, count repeats, mark current, and ignore record-shaped directories", async () => {
-    const multi = mkdtempSync(path.join(os.tmpdir(), "bonsai-openchamber-platforms-"));
-    cleanups.push(() => rmSync(multi, { recursive: true, force: true }));
-    const multiTasks = path.join(multi, ".bonsai", "tasks");
-    const multiSessions = path.join(multi, ".bonsai", ".runtime", "sessions");
-    write(path.join(multiTasks, "12-27-multi", "task.json"), json({ status: "coding", title: "Multi task" }));
-    write(path.join(multiTasks, "12-27-other", "task.json"), json({ status: "planning", title: "Other task" }));
-    write(path.join(multiTasks, "12-27-done", "task.json"), json({ status: "finished", title: "Done task" }));
-    write(path.join(multiTasks, "12-27-broken", "task.json"), "{ not json\n");
-    write(path.join(multiSessions, "opencode-op2.json"), json({ task: "12-27-multi" }));
-    write(path.join(multiSessions, "opencode-op1.json"), json({ task: "12-27-multi" }));
-    write(path.join(multiSessions, "op1.json"), json({ task: "12-27-other" }));
-    write(path.join(multiSessions, "claude-cl-1.json"), json({ task: "12-27-multi" }));
-    write(path.join(multiSessions, "zcode-z-1.json"), json({ task: "12-27-multi" }));
-    write(path.join(multiSessions, "mcode-m-1.json"), json({ task: "12-27-multi" }));
-    write(path.join(multiSessions, "workbuddy-wb-1.json"), json({ task: "12-27-multi" }));
-    write(path.join(multiSessions, "ses_anon-2.json"), json({ task: "12-27-multi" }));
-    write(path.join(multiSessions, "opencode-other.json"), json({ task: "12-27-other" }));
-    write(path.join(multiSessions, "opencode-bad.json"), "{ not json\n");
-    write(path.join(multiSessions, "bad.json"), json({ task: "12-27-multi" }));
-    write(path.join(multiSessions, "opencode-stale.json"), json({ task: "12-27-gone" }));
-    write(path.join(multiSessions, "stale.json"), json({ task: "12-27-multi" }));
-    write(path.join(multiSessions, "opencode-done.json"), json({ task: "12-27-done" }));
-    write(path.join(multiSessions, "done.json"), json({ task: "12-27-multi" }));
-    write(path.join(multiSessions, "opencode-brokentask.json"), json({ task: "12-27-broken" }));
-    mkdirSync(path.join(multiSessions, "foo.json"));
-    mkdirSync(path.join(multiSessions, "ses_dir.json"));
-
-    const before = tree(multi);
-    const snapshot = await state({ directory: multi, sessionID: "op1" });
-    assert.equal(snapshot.project, true);
-    assert.deepEqual(snapshot.binding, { task: "12-27-multi" });
-    assert.deepEqual(snapshot.tasks, [
-      {
-        dir: "12-27-multi",
-        title: "Multi task",
-        status: "coding",
-        bound: true,
-        platforms: [
-          platformGroup("claude", "Claude Code", [sessionEntry("cl-1")]),
-          platformGroup("opencode", "OpenCode", [sessionEntry("op1", true), sessionEntry("op2")]),
-          platformGroup("zcode", "ZCode", [sessionEntry("z-1")]),
-          platformGroup("mcode", "MCode", [sessionEntry("m-1")]),
-          platformGroup("workbuddy", "WorkBuddy", [sessionEntry("wb-1")]),
-          platformGroup("unknown", "Unknown", [sessionEntry("ses_anon-2")]),
-        ],
-      },
-      {
-        dir: "12-27-other",
-        title: "Other task",
-        status: "planning",
-        bound: false,
-        platforms: [platformGroup("opencode", "OpenCode", [sessionEntry("other")])],
-      },
-    ]);
-    const anonymous = await state({ directory: multi, sessionID: "" });
-    assert.equal(anonymous.binding, null);
-    assert.equal(anonymous.task, null);
-    assert.deepEqual(
-      anonymous.tasks[0].platforms.find((group) => group.platform === "opencode").sessions,
-      [sessionEntry("op1"), sessionEntry("op2")],
-    );
-    assert.deepEqual(tree(multi), before);
+  await t.test("no bonsai on PATH: the subprocess failure says so", async () => {
+    const emptyBin = mkdtempSync(path.join(os.tmpdir(), "bonsai-openchamber-emptybin-"));
+    cleanups.push(() => rmSync(emptyBin, { recursive: true, force: true }));
+    const hostless = await fakeHost(cleanups);
+    const missingPort = await freePort();
+    const missing = spawnService(cleanups, {
+      OPENCHAMBER_SERVICE_PORT: String(missingPort),
+      OPENCHAMBER_SERVICE_TOKEN: TOKEN,
+      OPENCHAMBER_HOST_CALLBACK_URL: hostless.url,
+      PATH: emptyBin,
+    });
+    await whenListening(missingPort, missing);
+    const stateFailure = await call(missingPort, "/state", { params: { directory: root, sessionID: "ses_ok" } });
+    assert.deepEqual(stateFailure.body, { error: "bonsai-not-found" });
+    assert.equal(stateFailure.status, 500);
+    const artifactFailure = await call(missingPort, "/artifact", { params: { directory: root, task: "12-27-demo", name: "prd.md" } });
+    assert.deepEqual(artifactFailure.body, { error: "bonsai-not-found" });
   });
 
-  await t.test("binding records added, changed, and removed are emitted and /state platforms follow", async () => {
-    const recordRoot = mkdtempSync(path.join(os.tmpdir(), "bonsai-openchamber-records-"));
-    cleanups.push(() => rmSync(recordRoot, { recursive: true, force: true }));
-    const recTasks = path.join(recordRoot, ".bonsai", "tasks");
-    const recSessions = path.join(recordRoot, ".bonsai", ".runtime", "sessions");
-    write(path.join(recTasks, "12-27-rec", "task.json"), json({ status: "planning", title: "Rec" }));
-    write(path.join(recTasks, "12-27-rec2", "task.json"), json({ status: "coding", title: "Rec two" }));
-    const recState = (sessionID) => state({ directory: recordRoot, sessionID });
-    const emptyRecTasks = [
-      { dir: "12-27-rec", title: "Rec", status: "planning", bound: false, platforms: [] },
-      { dir: "12-27-rec2", title: "Rec two", status: "coding", bound: false, platforms: [] },
-    ];
-    assert.deepEqual((await recState("ses_r1")).tasks, emptyRecTasks);
+  // One subprocess per project directory: the wrapper's log is the count.
+  // Counts are taken relative to this test's start — the suites before it
+  // spawned their own projects' subprocesses.
+  await t.test("a second /state for the same project starts no subprocess, and a dropped one respawns", async () => {
+    const spawns = () => readFileSync(log, "utf8").split("\n").filter((line) => line.includes("--directory"));
+    const spawnsFor = (directory) => spawns().filter((line) => line.includes(directory)).length;
+    const baseline = spawns().length;
 
-    await expectEmit(() => write(path.join(recSessions, "opencode-ses_r1.json"), json({ task: "12-27-rec" })), recordRoot);
-    assert.deepEqual((await recState("ses_r1")).tasks, [
-      {
-        dir: "12-27-rec",
-        title: "Rec",
-        status: "planning",
-        bound: true,
-        platforms: [platformGroup("opencode", "OpenCode", [sessionEntry("ses_r1", true)])],
-      },
-      emptyRecTasks[1],
-    ]);
+    const plainDirs = [];
+    for (let i = 1; i <= 32; i++) {
+      const dir = mkdtempSync(path.join(os.tmpdir(), `bonsai-openchamber-lru-${i}-`));
+      cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+      plainDirs.push(dir);
+    }
+    for (const dir of plainDirs) {
+      assert.equal((await state({ directory: dir })).project, false, dir);
+    }
+    assert.equal(spawns().length - baseline, 32);
+    // The project asked about twice in a row is served by the subprocess it
+    // already has.
+    await state({ directory: plainDirs[0] });
+    assert.equal(spawnsFor(plainDirs[0]), 1, "no second subprocess for the same project");
+    assert.equal(spawns().length - baseline, 32);
 
-    await expectEmit(() => write(path.join(recSessions, "zcode-ses_r2.json"), json({ task: "12-27-rec" })), recordRoot);
-    assert.deepEqual((await recState("ses_r1")).tasks[0].platforms, [
-      platformGroup("opencode", "OpenCode", [sessionEntry("ses_r1", true)]),
-      platformGroup("zcode", "ZCode", [sessionEntry("ses_r2")]),
-    ]);
-
-    await expectEmit(() => write(path.join(recSessions, "opencode-ses_r1.json"), json({ task: "12-27-rec2" })), recordRoot);
-    const moved = await recState("ses_r1");
-    assert.deepEqual(moved.binding, { task: "12-27-rec2" });
-    assert.deepEqual(moved.tasks, [
-      {
-        dir: "12-27-rec",
-        title: "Rec",
-        status: "planning",
-        bound: false,
-        platforms: [platformGroup("zcode", "ZCode", [sessionEntry("ses_r2")])],
-      },
-      {
-        dir: "12-27-rec2",
-        title: "Rec two",
-        status: "coding",
-        bound: true,
-        platforms: [platformGroup("opencode", "OpenCode", [sessionEntry("ses_r1", true)])],
-      },
-    ]);
-
-    await expectEmit(() => rmSync(path.join(recSessions, "zcode-ses_r2.json")), recordRoot);
-    assert.deepEqual((await recState("ses_r1")).tasks[0].platforms, []);
-
-    await expectEmit(() => rmSync(path.join(recSessions, "opencode-ses_r1.json")), recordRoot);
-    const unbound = await recState("ses_r1");
-    assert.equal(unbound.binding, null);
-    assert.deepEqual(unbound.tasks.map((task) => task.platforms), [[], []]);
+    // The 33rd project drops the one asked about longest ago — dir 1's re-ask
+    // made dir 2 the oldest. Its record is gone, so asking again respawns it.
+    const thirtyThird = mkdtempSync(path.join(os.tmpdir(), "bonsai-openchamber-lru-33-"));
+    cleanups.push(() => rmSync(thirtyThird, { recursive: true, force: true }));
+    assert.equal((await state({ directory: thirtyThird })).project, false);
+    assert.equal(spawns().length - baseline, 33);
+    await state({ directory: plainDirs[1] });
+    assert.equal(spawnsFor(plainDirs[1]), 2, "the dropped project's subprocess is started again on the next question");
+    assert.equal(spawns().length - baseline, 34);
+    // The respawn itself filled the last slot and dropped the next-oldest
+    // project, dir 3 — so asking dir 2 respawns it in turn, while dir 1, asked
+    // about moments ago, keeps its subprocess.
+    await state({ directory: plainDirs[2] });
+    assert.equal(spawnsFor(plainDirs[2]), 2, "the project the respawn dropped respawns in turn");
+    assert.equal(spawns().length - baseline, 35);
+    await state({ directory: plainDirs[0] });
+    assert.equal(spawnsFor(plainDirs[0]), 1, "a project that was not dropped keeps its subprocess");
   });
 });

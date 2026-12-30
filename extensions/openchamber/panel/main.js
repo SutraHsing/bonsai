@@ -828,8 +828,8 @@
           processor.onaudioprocess = null;
           processor.disconnect();
           queue.clear();
-          for (const track2 of destination.stream.getTracks())
-            track2.stop();
+          for (const track of destination.stream.getTracks())
+            track.stop();
           void context2.close().catch(() => void 0);
         }
       };
@@ -6986,78 +6986,293 @@
   _defineProperty(MarkdownIt, "StateInline", StateInline);
   var MarkdownItCallable = callable(MarkdownIt);
 
-  // src/state.js
-  var STAGES = ["planning", "coding", "reviewing", "finishing", "finished"];
-  function stageTrack(status) {
-    const current = STAGES.indexOf(status);
-    if (current < 0) {
-      return null;
+  // ../shared/src/view.js
+  function h(tag, props, ...children) {
+    return { tag, props: props ?? {}, children: flatten(children) };
+  }
+  function flatten(children) {
+    const out = [];
+    for (const child of children.flat(Infinity)) {
+      if (child === null || child === void 0 || child === false) continue;
+      out.push(typeof child === "number" ? String(child) : child);
     }
-    return STAGES.map((name, index) => ({
-      name,
-      state: index < current ? "passed" : index === current ? "current" : "future"
-    }));
+    return out;
   }
-  function shortBase(base2) {
-    return typeof base2 === "string" ? base2.slice(0, 7) : "";
+  var MARKS = { passed: "\u2713", current: "\u25CF", future: "\u25CB" };
+  var platformKey = (dir, platform) => `${dir}/${platform}`;
+  function cards(snapshot2, ui2) {
+    if (!snapshot2.project) {
+      return [h("section", { class: "card" }, h("p", { class: "note" }, "Not a Bonsai project. Run ", h("code", null, "bonsai init"), " here to track tasks."))];
+    }
+    const out = [];
+    out.push(taskCard(snapshot2, ui2));
+    if (snapshot2.task) {
+      out.push(locationCard(snapshot2, ui2));
+      out.push(docsCard(snapshot2, ui2));
+    }
+    out.push(tasksCard(snapshot2, ui2));
+    return out;
   }
-  function isAbsolutePath(value) {
-    return value.startsWith("/") || value.startsWith("\\\\") || /^[A-Za-z]:[\\/]/.test(value);
+  function card(title, ...body) {
+    return h("section", { class: "card" }, title === null ? [] : h("h2", { class: "card-title" }, title), body);
   }
-  function resolveWorktreePath(directory, worktree) {
-    const root2 = typeof directory === "string" ? directory : "";
-    const value = typeof worktree === "string" ? worktree : "";
-    if (value === "") return root2;
-    if (isAbsolutePath(value)) return value;
-    if (root2 === "") return value;
-    const windows = /^([A-Za-z]:[\\/]|\\\\)/.test(root2);
-    const slash = (path) => windows ? path.replaceAll("\\", "/") : path;
-    const combined = `${slash(root2)}/${slash(value)}`;
-    let prefix = "";
-    let rest = combined;
-    if (windows) {
-      const drive = /^[A-Za-z]:\//.exec(combined);
-      const unc = /^\/\/([^/]+)\/([^/]+)\/?/.exec(combined);
-      if (drive) {
-        prefix = drive[0];
-        rest = combined.slice(drive[0].length);
-      } else if (unc) {
-        prefix = unc[0];
-        rest = combined.slice(unc[0].length);
+  function taskCard(snapshot2, ui2) {
+    const body = [];
+    const task = snapshot2.task;
+    if (task) {
+      body.push(
+        h("div", { class: "dir" }, task.dir, h("span", { class: task.statusKnown ? "badge" : "badge unknown" }, task.status || "unknown")),
+        h("p", { class: "title" }, task.title || task.dir)
+      );
+      if (task.statusKnown) {
+        body.push(trackRow(task));
       }
-    } else if (combined.startsWith("/")) {
-      prefix = "/";
-      rest = combined.slice(1);
+    } else {
+      body.push(h("p", { class: "note" }, "No task is bound to this session. Run ", h("code", null, "/bonsai-start"), " to bind one."));
     }
-    const segments = [];
-    for (const segment of rest.split("/")) {
-      if (segment === "" || segment === ".") continue;
-      if (segment === "..") {
-        if (segments.length > 0) segments.pop();
-        continue;
+    return card("Task", ...body);
+  }
+  function trackRow(task) {
+    return h(
+      "ol",
+      { class: "track", "aria-label": "Task phases" },
+      task.stages.map(
+        (stage) => h(
+          "li",
+          {
+            class: stage.state,
+            "aria-current": stage.state === "current" ? "step" : null,
+            title: stage.state === "current" ? "Current phase" : void 0
+          },
+          h("span", { class: "mark" }, MARKS[stage.state]),
+          h("span", { class: "stage" }, stage.name, stage.state === "current" && task.skill ? ` \xB7 ${task.skill}` : null)
+        )
+      )
+    );
+  }
+  function locationCard(snapshot2, ui2) {
+    const task = snapshot2.task;
+    const worktreeCopied = ui2.copied?.key === task.worktreePath;
+    return card(
+      "Location",
+      h(
+        "dl",
+        null,
+        h("dt", null, "branch"),
+        h("dd", null, task.branch || "\u2014"),
+        h("dt", null, "worktree"),
+        h(
+          "dd",
+          { title: task.worktree ? void 0 : "The code is in the main checkout" },
+          h(
+            "div",
+            { class: "worktree-row" },
+            h("span", { class: "value" }, task.worktree || "main checkout"),
+            h(
+              "button",
+              { class: worktreeCopied ? "small copied" : "small", type: "button", onClick: () => ui2.on.copy(task.worktreePath) },
+              worktreeCopied ? ui2.copied.label : "Copy"
+            )
+          )
+        ),
+        h("dt", null, "base"),
+        h("dd", { title: task.base || void 0 }, task.base ? task.baseShort : "\u2014")
+      )
+    );
+  }
+  function docsCard(snapshot2, ui2) {
+    const task = snapshot2.task;
+    const body = task.artifacts.length > 0 ? h("ul", { class: "artifacts" }, task.artifacts.map((artifact) => docItem(artifact, ui2))) : h("p", { class: "note" }, "No task docs yet.");
+    return card("Task docs", body);
+  }
+  function docItem(artifact, ui2) {
+    const open = ui2.expandedDoc === artifact.name;
+    const pathCopied = ui2.copied?.key === artifact.path;
+    const item = h(
+      "li",
+      null,
+      h(
+        "div",
+        { class: "artifact-meta" },
+        h(
+          "div",
+          { class: "artifact-head" },
+          h(
+            "button",
+            { class: "toggle", type: "button", "aria-expanded": open ? "true" : "false", onClick: () => ui2.on.toggleDoc(artifact.name) },
+            h("span", { class: "caret" }, open ? "\u25BE" : "\u25B8"),
+            artifact.name
+          )
+        ),
+        h(
+          "div",
+          { class: "artifact-path" },
+          h("span", { class: "path" }, artifact.path),
+          h(
+            "button",
+            { class: pathCopied ? "small copied" : "small", type: "button", onClick: () => ui2.on.copy(artifact.path) },
+            pathCopied ? ui2.copied.label : "Copy"
+          )
+        )
+      )
+    );
+    if (open) {
+      if (ui2.preview.status === "ready" || ui2.preview.status === "reloading") {
+        item.children.push(h("div", { class: "markdown", html: ui2.preview.html }));
+      } else {
+        item.children.push(h("p", { class: "note" }, ui2.preview.status === "loading" ? "Loading\u2026" : ui2.preview.status === "error" ? ui2.preview.note : ""));
       }
-      segments.push(segment);
     }
-    const separator = windows && root2.includes("\\") ? "\\" : "/";
-    return (prefix + segments.join("/")).replaceAll("/", separator);
+    return item;
+  }
+  function tasksCard(snapshot2, ui2) {
+    const body = snapshot2.tasks.length > 0 ? h("ul", { class: "tasks" }, snapshot2.tasks.map((task) => taskItem(task, ui2))) : h("p", { class: "note" }, "No unfinished tasks.");
+    return card("Unfinished tasks", body);
+  }
+  function taskItem(task, ui2) {
+    let tooltipCount = 0;
+    const expanded = (task.platforms ?? []).filter((group) => ui2.expandedPlatforms.has(platformKey(task.dir, group.platform)));
+    return h(
+      "li",
+      { class: task.bound ? "bound" : null },
+      h(
+        "div",
+        { class: "task-head" },
+        h("span", { class: "dir" }, task.dir),
+        h("span", { class: "status" }, task.status || "\u2014"),
+        platformsView(task, ui2, () => `platform-tip-${++tooltipCount}`)
+      ),
+      h("span", { class: "title" }, task.title || ""),
+      expanded.map((group) => sessionGroup(group, ui2))
+    );
+  }
+  function platformsView(task, ui2, nextTooltipId) {
+    const groups = task.platforms ?? [];
+    if (groups.length === 0) return null;
+    return h(
+      "span",
+      { class: "platforms" },
+      groups.map((group) => {
+        const open = ui2.expandedPlatforms.has(platformKey(task.dir, group.platform));
+        const tooltipId = nextTooltipId();
+        const count = group.sessions.length;
+        return h(
+          "span",
+          { class: "platform-wrap" },
+          h(
+            "button",
+            {
+              class: "platform",
+              type: "button",
+              "aria-expanded": open ? "true" : "false",
+              "aria-describedby": tooltipId,
+              onClick: () => ui2.on.togglePlatform(task.dir, group.platform)
+            },
+            count > 1 ? `${group.label} \xD7${count}` : group.label
+          ),
+          h(
+            "span",
+            { class: "tooltip", role: "tooltip", id: tooltipId },
+            group.sessions.map((session) => session.id).join("\n")
+          )
+        );
+      })
+    );
+  }
+  function sessionGroup(group, ui2) {
+    return h(
+      "div",
+      { class: "session-group" },
+      h("span", { class: "session-platform" }, group.label),
+      h(
+        "ul",
+        { class: "sessions", "aria-label": `${group.label} sessions` },
+        group.sessions.map(
+          (session) => h(
+            "li",
+            { class: "session" },
+            h("code", { class: "session-id" }, session.id),
+            session.current ? h("span", { class: "session-current" }, "this session") : null,
+            h(
+              "button",
+              { class: ui2.copied?.key === session.id ? "small copied" : "small", type: "button", onClick: () => ui2.on.copy(session.id) },
+              ui2.copied?.key === session.id ? ui2.copied.label : "Copy"
+            )
+          )
+        )
+      )
+    );
+  }
+
+  // ../shared/src/dom.js
+  function mount(node) {
+    if (typeof node === "string") return document.createTextNode(node);
+    const element = document.createElement(node.tag);
+    for (const [key, value] of Object.entries(node.props ?? {})) {
+      if (value === null || value === void 0 || value === false) continue;
+      if (key === "class") element.className = value;
+      else if (key === "html") element.innerHTML = value;
+      else if (key.startsWith("on") && typeof value === "function") element.addEventListener(key.slice(2).toLowerCase(), value);
+      else if (value === true) element.setAttribute(key, "");
+      else element.setAttribute(key, String(value));
+    }
+    for (const child of node.children ?? []) element.append(mount(child));
+    return element;
   }
 
   // src/panel.js
   var host = connectHost();
   var root = document.getElementById("root");
   var markdown = new MarkdownItCallable({ html: false });
+  var NOT_ON_PATH = "The bonsai command was not found on PATH. Install Bonsai and restart OpenChamber.";
   var context = { directory: "", sessionID: "" };
   var snapshot = null;
   var failure = null;
-  var expandedName = null;
-  var expandedPlatforms = /* @__PURE__ */ new Set();
-  var tooltipCount = 0;
-  var preview = { status: "idle", sequence: 0, key: null, content: "", note: "" };
-  var copied = null;
+  var preview = { sequence: 0, key: null };
+  var ui = {
+    expandedDoc: null,
+    preview: { status: "idle", html: "", note: "" },
+    expandedPlatforms: /* @__PURE__ */ new Set(),
+    copied: null,
+    // { key, label }: the Copy button that just answered, for a moment
+    on: {
+      toggleDoc(name) {
+        ui.expandedDoc = ui.expandedDoc === name ? null : name;
+        settlePreview();
+        render();
+      },
+      togglePlatform(dir, platform) {
+        const key = platformKey2(dir, platform);
+        if (ui.expandedPlatforms.has(key)) ui.expandedPlatforms.delete(key);
+        else ui.expandedPlatforms.add(key);
+        render();
+      },
+      copy(key) {
+        host.writeClipboard(key).then(
+          () => showCopied(key, "Copied"),
+          () => showCopied(key, "Copy failed")
+        );
+      },
+      retry() {
+        failure = null;
+        refresh();
+      }
+    }
+  };
   var copiedTimer = null;
   var sequence = 0;
   var inFlight = false;
   var pending = false;
+  var platformKey2 = (dir, platform) => `${dir}/${platform}`;
+  function showCopied(key, label) {
+    ui.copied = { key, label };
+    clearTimeout(copiedTimer);
+    copiedTimer = setTimeout(() => {
+      ui.copied = null;
+      render();
+    }, 1500);
+    render();
+  }
   var TOKENS = {
     background: "--bg",
     foreground: "--fg",
@@ -7095,6 +7310,12 @@
   }
   function bodyOf(result) {
     if (result.status !== 200) {
+      let code2 = "";
+      try {
+        code2 = JSON.parse(result.body)?.error ?? "";
+      } catch {
+      }
+      if (code2 === "bonsai-not-found") throw new Error(NOT_ON_PATH);
       throw new Error(`The Bonsai service answered HTTP ${result.status}.`);
     }
     return JSON.parse(result.body);
@@ -7133,40 +7354,38 @@
   function settlePlatforms() {
     const present = /* @__PURE__ */ new Set();
     for (const task of snapshot?.tasks ?? []) {
-      for (const group of task.platforms ?? []) present.add(platformKey(task.dir, group.platform));
+      for (const group of task.platforms ?? []) present.add(platformKey2(task.dir, group.platform));
     }
-    for (const key of expandedPlatforms) {
-      if (!present.has(key)) expandedPlatforms.delete(key);
+    for (const key of [...ui.expandedPlatforms]) {
+      if (!present.has(key)) ui.expandedPlatforms.delete(key);
     }
   }
   function settlePreview() {
     const artifacts = snapshot?.task?.artifacts ?? [];
-    if (expandedName !== null && !artifacts.some((artifact) => artifact.name === expandedName)) {
-      expandedName = null;
+    if (ui.expandedDoc !== null && !artifacts.some((artifact) => artifact.name === ui.expandedDoc)) {
+      ui.expandedDoc = null;
     }
-    if (expandedName === null) {
+    if (ui.expandedDoc === null) {
       preview.sequence++;
       preview.key = null;
-      preview.status = "idle";
+      ui.preview = { status: "idle", html: "", note: "" };
       return;
     }
     const task = snapshot.task.dir;
-    const name = expandedName;
+    const name = ui.expandedDoc;
     const key = `${task}/${name}`;
     const mine = ++preview.sequence;
-    const reloading = preview.key === key && (preview.status === "ready" || preview.status === "reloading");
+    const reloading = preview.key === key && (ui.preview.status === "ready" || ui.preview.status === "reloading");
     preview.key = key;
-    preview.status = reloading ? "reloading" : "loading";
+    ui.preview = { status: reloading ? "reloading" : "loading", html: reloading ? ui.preview.html : "", note: "" };
     host.serviceRequest({ method: "GET", path: "/artifact", query: query({ task, name }) }).then((result) => {
       if (mine !== preview.sequence) return;
       if (result.status === 404) throw new Error("This file is no longer there.");
       if (result.status === 413) throw new Error("This file is too large to preview.");
-      preview.content = bodyOf(result).content;
-      preview.status = "ready";
+      ui.preview = { status: "ready", html: markdown.render(bodyOf(result).content), note: "" };
     }).catch((error2) => {
       if (mine !== preview.sequence) return;
-      preview.status = "error";
-      preview.note = describe(error2);
+      ui.preview = { status: "error", html: "", note: describe(error2) };
     }).finally(() => {
       if (mine === preview.sequence) render();
     });
@@ -7181,279 +7400,36 @@
     sequence++;
     snapshot = null;
     failure = null;
-    expandedName = null;
-    expandedPlatforms.clear();
+    ui.expandedDoc = null;
+    ui.expandedPlatforms.clear();
     settlePreview();
     if (inFlight) pending = true;
     else refresh();
   }
-  function toggle(name) {
-    expandedName = expandedName === name ? null : name;
-    settlePreview();
-    render();
+  function render() {
+    root.replaceChildren(...views());
   }
-  var platformKey = (dir, platform) => `${dir}\0${platform}`;
-  function togglePlatform(dir, platform) {
-    const key = platformKey(dir, platform);
-    if (expandedPlatforms.has(key)) expandedPlatforms.delete(key);
-    else expandedPlatforms.add(key);
-    render();
-  }
-  function copy(path) {
-    const show = (label) => {
-      copied = { path, label };
-      clearTimeout(copiedTimer);
-      copiedTimer = setTimeout(() => {
-        copied = null;
-        render();
-      }, 1500);
-      render();
-    };
-    host.writeClipboard(path).then(
-      () => show("Copied"),
-      () => show("Copy failed")
-    );
-  }
-  function h(tag, properties, ...children) {
-    const element = document.createElement(tag);
-    for (const [key, value] of Object.entries(properties ?? {})) {
-      if (value === null || value === void 0 || value === false) continue;
-      if (key === "class") element.className = value;
-      else if (key.startsWith("on") && typeof value === "function") element.addEventListener(key.slice(2).toLowerCase(), value);
-      else if (value === true) element.setAttribute(key, "");
-      else element.setAttribute(key, String(value));
-    }
-    for (const child of children.flat(Infinity)) {
-      if (child === null || child === void 0 || child === false) continue;
-      element.append(child instanceof Node ? child : document.createTextNode(String(child)));
-    }
-    return element;
-  }
-  var MARKS = { passed: "\u2713", current: "\u25CF", future: "\u25CB" };
-  function track(status) {
-    const stages = stageTrack(status);
-    if (stages === null) return null;
-    return h(
-      "ol",
-      { class: "track", "aria-label": "Task phases" },
-      stages.map(
-        (stage) => h(
-          "li",
-          { class: stage.state, "aria-current": stage.state === "current" ? "step" : null, title: stage.state === "current" ? "Current phase" : void 0 },
-          h("span", { class: "mark" }, MARKS[stage.state]),
-          h("span", { class: "stage" }, stage.name)
-        )
-      )
-    );
-  }
-  function location(task, directory) {
-    const worktreePath = resolveWorktreePath(directory, task.worktree);
-    const worktreeCopied = copied?.path === worktreePath;
-    return h(
-      "dl",
-      null,
-      h("dt", null, "branch"),
-      h("dd", null, task.branch || "\u2014"),
-      h("dt", null, "worktree"),
-      h(
-        "dd",
-        { title: task.worktree ? void 0 : "The code is in the main checkout" },
-        h(
-          "div",
-          { class: "worktree-row" },
-          h("span", { class: "value" }, task.worktree || "main checkout"),
-          h(
-            "button",
-            {
-              class: worktreeCopied ? "small copied" : "small",
-              type: "button",
-              onClick: () => copy(worktreePath)
-            },
-            worktreeCopied ? copied.label : "Copy"
-          )
-        )
-      ),
-      h("dt", null, "base"),
-      h("dd", { title: task.base || void 0 }, task.base ? shortBase(task.base) : "\u2014")
-    );
-  }
-  function artifactItem(artifact) {
-    const open = expandedName === artifact.name;
-    const item = h(
-      "li",
-      null,
-      h(
-        "div",
-        { class: "artifact-meta" },
-        h(
-          "div",
-          { class: "artifact-head" },
-          h(
-            "button",
-            { class: "toggle", type: "button", "aria-expanded": open ? "true" : "false", onClick: () => toggle(artifact.name) },
-            h("span", { class: "caret" }, open ? "\u25BE" : "\u25B8"),
-            artifact.name
-          )
-        ),
-        h(
-          "div",
-          { class: "artifact-path" },
-          h("span", { class: "path" }, artifact.path),
-          h(
-            "button",
-            { class: copied?.path === artifact.path ? "small copied" : "small", type: "button", onClick: () => copy(artifact.path) },
-            copied?.path === artifact.path ? copied.label : "Copy"
-          )
-        )
-      )
-    );
-    if (open) {
-      if (preview.status === "ready" || preview.status === "reloading") item.appendChild(markdownPreview(preview.content));
-      else item.appendChild(h("p", { class: "note" }, preview.status === "loading" ? "Loading\u2026" : preview.status === "error" ? preview.note : ""));
-    }
-    return item;
-  }
-  function markdownPreview(content) {
-    const element = document.createElement("div");
-    element.className = "markdown";
-    element.innerHTML = markdown.render(content);
-    return element;
-  }
-  function taskView(task, directory) {
-    return h(
-      "section",
-      null,
-      h("div", { class: "dir" }, task.dir, h("span", { class: task.statusKnown ? "badge" : "badge unknown" }, task.status || "unknown")),
-      h("p", { class: "title" }, task.title || task.dir),
-      task.statusKnown ? track(task.status) : null,
-      h("h2", null, "Location"),
-      location(task, directory),
-      h("h2", null, "Task docs"),
-      task.artifacts.length > 0 ? h("ul", { class: "artifacts" }, task.artifacts.map(artifactItem)) : h("p", { class: "note" }, "No task docs yet.")
-    );
-  }
-  function platformsView(task) {
-    const groups = task.platforms ?? [];
-    if (groups.length === 0) return null;
-    return h(
-      "span",
-      { class: "platforms" },
-      groups.map((group) => {
-        const open = expandedPlatforms.has(platformKey(task.dir, group.platform));
-        const tooltipId = `platform-tip-${++tooltipCount}`;
-        const count = group.sessions.length;
-        return h(
-          "span",
-          { class: "platform-wrap" },
-          h(
-            "button",
-            {
-              class: "platform",
-              type: "button",
-              "aria-expanded": open ? "true" : "false",
-              "aria-describedby": tooltipId,
-              onClick: () => togglePlatform(task.dir, group.platform)
-            },
-            count > 1 ? `${group.label} \xD7${count}` : group.label
-          ),
-          h(
-            "span",
-            { class: "tooltip", role: "tooltip", id: tooltipId },
-            group.sessions.map((session) => session.id).join("\n")
-          )
-        );
-      })
-    );
-  }
-  function sessionGroup(group) {
-    return h(
-      "div",
-      { class: "session-group" },
-      h("span", { class: "session-platform" }, group.label),
-      h(
-        "ul",
-        { class: "sessions", "aria-label": `${group.label} sessions` },
-        group.sessions.map(
-          (session) => h(
-            "li",
-            { class: "session" },
-            h("code", { class: "session-id" }, session.id),
-            session.current ? h("span", { class: "session-current" }, "this session") : null,
-            h(
-              "button",
-              { class: copied?.path === session.id ? "small copied" : "small", type: "button", onClick: () => copy(session.id) },
-              copied?.path === session.id ? copied.label : "Copy"
-            )
-          )
-        )
-      )
-    );
-  }
-  function tasksView(tasks) {
-    return h(
-      "section",
-      null,
-      h("h2", null, "Unfinished tasks"),
-      tasks.length > 0 ? h(
-        "ul",
-        { class: "tasks" },
-        tasks.map((task) => {
-          const expanded = (task.platforms ?? []).filter(
-            (group) => expandedPlatforms.has(platformKey(task.dir, group.platform))
-          );
-          return h(
-            "li",
-            { class: task.bound ? "bound" : null },
-            h(
-              "div",
-              { class: "task-head" },
-              h("span", { class: "dir" }, task.dir),
-              h("span", { class: "status" }, task.status || "\u2014"),
-              platformsView(task)
-            ),
-            h("span", { class: "title" }, task.title || ""),
-            expanded.map(sessionGroup)
-          );
-        })
-      ) : h("p", { class: "note" }, "No unfinished tasks.")
-    );
-  }
-  function view() {
+  function views() {
     if (!context.directory) {
-      return h("p", { class: "note" }, "Open a project to see its Bonsai tasks.");
+      return [mount(h("p", { class: "note" }, "Open a project to see its Bonsai tasks."))];
     }
     if (failure !== null) {
-      return h(
-        "div",
-        { class: "error" },
-        h("p", null, "Could not read the Bonsai task."),
-        h("p", { class: "note" }, failure),
-        h("button", { class: "small", type: "button", onClick: refresh }, "Retry")
-      );
+      return [
+        mount(
+          h(
+            "div",
+            { class: "error" },
+            h("p", null, "Could not read the Bonsai task."),
+            h("p", { class: "note" }, failure),
+            h("button", { class: "small", type: "button", onClick: ui.on.retry }, "Retry")
+          )
+        )
+      ];
     }
     if (snapshot === null) {
-      return h("p", { class: "note" }, "Loading\u2026");
+      return [mount(h("p", { class: "note" }, "Loading\u2026"))];
     }
-    if (!snapshot.project) {
-      return h("section", null, h("p", { class: "note" }, "Not a Bonsai project. Run ", h("code", null, "bonsai init"), " here to track tasks."));
-    }
-    return h(
-      "section",
-      null,
-      snapshot.task ? taskView(snapshot.task, snapshot.directory) : unboundView(),
-      tasksView(snapshot.tasks)
-    );
-  }
-  function unboundView() {
-    return h(
-      "section",
-      null,
-      h("p", { class: "note" }, "No task is bound to this session. Run ", h("code", null, "/bonsai-start"), " to bind one.")
-    );
-  }
-  function render() {
-    tooltipCount = 0;
-    root.replaceChildren(view());
+    return cards(snapshot, ui).map(mount);
   }
   host.onReady((ready) => {
     applyTheme(ready.theme);

@@ -19,13 +19,16 @@
       "service": {
         "entry": "service/main.js",
         "runtime": "host",
-        "keepRunning": true
+        "keepRunning": true,
+        "permissions": {
+          "exec": ["bonsai"]
+        }
       }
     }
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node --test test/state.test.mjs test/service.test.mjs test/manifest.test.mjs"
+    "test": "node --test test/service.test.mjs test/manifest.test.mjs"
   },
   "devDependencies": {
     "@openchamber/sdk": "2.7.3",

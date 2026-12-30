@@ -1,13 +1,15 @@
-// Bundles the extension's two entries with esbuild — the one build step, run
+// Bundles the extension's entries with esbuild — the one build step, run
 // before a commit; OpenChamber installs the output as it finds it and compiles
 // nothing. Nothing is minified: the service runs with the user's access, and
 // the output stays readable to audit. The same sources and lockfile build the
 // same bytes.
 //
-//   src/panel.js   → panel/main.js    classic IIFE for the browser; the SDK in
+//   src/panel.js   → panel/main.js    classic IIFE for the browser; the SDK,
+//                                     the shared view, and markdown-it in
 //   src/service.js → service/main.js  ESM for Node; the SDK in, node: built-ins out
+//   shared view.css → panel/main.css  the stylesheet the page links, as it is
 import { build } from "esbuild";
-import { mkdirSync } from "node:fs";
+import { copyFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -33,3 +35,7 @@ async function bundle(entry, outfile, options) {
 
 await bundle("src/panel.js", "panel/main.js", { format: "iife", platform: "browser", target: "es2021" });
 await bundle("src/service.js", "service/main.js", { format: "esm", platform: "node", target: "node20" });
+
+const stylesheet = path.join(root, "panel", "main.css");
+copyFileSync(path.join(root, "..", "shared", "src", "view.css"), stylesheet);
+console.log("../shared/src/view.css → panel/main.css");
