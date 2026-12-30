@@ -1,0 +1,8 @@
+{
+  "status": "finished",
+  "title": "修正扩展测试在 Windows 上的失败",
+  "base": "884133f643de8efb9f55dce8ee74390e20cc8e6d",
+  "branch": "windows-ci-tests",
+  "worktree": "../bonsai-worktrees/12-30-windows-ci-tests",
+  "finishedAt": "2026-12-30T17:12:01+08:00"
+}
