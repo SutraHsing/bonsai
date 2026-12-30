@@ -169,7 +169,7 @@ function fakeHost(cleanups) {
 }
 
 function spawnService(cleanups, env) {
-	const child = spawn(process.execPath, [serviceMain], { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(process.execPath, [serviceMain], { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
   let output = "";
   child.stdout.on("data", (chunk) => {
     output += chunk;
