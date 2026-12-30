@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 const extension = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const repo = path.dirname(path.dirname(extension)); // extensions/zcode → the repository root
 const server = path.join(extension, "bonsai", "server.mjs");
-const TOKEN_TIMEOUT = 5000;
+const READ_TIMEOUT = 5000;
 
 // Builds the bonsai binary from this repository into a fresh directory, so
 // the test runs the current code rather than whatever an installed bonsai
@@ -67,7 +67,7 @@ function startLauncher(t, binDir, cwd) {
     writeLine(value) {
       child.stdin.write(`${JSON.stringify(value)}\n`);
     },
-    readLine(within = TOKEN_TIMEOUT) {
+    readLine(within = READ_TIMEOUT) {
       return new Promise((resolve, reject) => {
         if (queue.length > 0) return resolve(queue.shift());
         const timer = setTimeout(() => {

@@ -53,10 +53,10 @@ test("lockfile: pins esbuild and markdown-it at the versions the page was built 
 });
 
 test("panel.html: one skeleton — a page, not a skeleton folded into the bundle", () => {
-  // The build inlines the bundle into the skeleton with String.replace; a
-  // string replacement has once expanded the bundle's own $-patterns into
-  // skeleton text, so the guard is structural: the skeleton's markers appear
-  // exactly once, and the bundle carries none of them.
+  // The build inlines the bundle with String.replace, and a string replacement
+  // would expand the bundle's own $-patterns into skeleton text, so the guard
+  // is structural: the skeleton's markers appear exactly once, and the
+  // bundle carries none of them.
   const occurrences = (needle) => page.split(needle).length - 1;
   assert.equal(occurrences("<!doctype html>"), 1);
   assert.equal(occurrences('id="root"'), 1);
