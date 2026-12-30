@@ -4,12 +4,23 @@
 // directly, and the launcher's own exit is the binary's. It exists so a
 // missing bonsai says what to install instead of surfacing a bare spawn
 // ENOENT, and so the page's path is passed without the manifest needing one.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const page = path.join(path.dirname(fileURLToPath(import.meta.url)), "panel.html");
 const windows = process.platform === "win32";
+
+const missing = () => {
+  console.error("bonsai plugin: the bonsai command was not found on PATH; install Bonsai and restart ZCode");
+  process.exit(127);
+};
+
+// Through the shell, a missing bonsai is cmd's own error and exit code, not an
+// ENOENT this process could translate, and cmd's wording follows the system
+// language. `where` searches PATH the way cmd resolves `bonsai`, so it settles
+// the not-found case before the spawn.
+if (windows && spawnSync("where", ["bonsai"], { stdio: "ignore" }).status !== 0) missing();
 
 // On Windows, bonsai installed from npm is a .cmd file, which Node refuses to
 // spawn without a shell; through the shell, arguments with spaces need
@@ -25,10 +36,7 @@ function quote(value) {
 }
 
 child.on("error", (error) => {
-  if (error.code === "ENOENT") {
-    console.error("bonsai plugin: the bonsai command was not found on PATH; install Bonsai and restart ZCode");
-    process.exit(127);
-  }
+  if (error.code === "ENOENT") missing();
   console.error(`bonsai plugin: ${error.message}`);
   process.exit(1);
 });
