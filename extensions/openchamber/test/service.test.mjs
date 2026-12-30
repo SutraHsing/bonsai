@@ -22,6 +22,9 @@ const SHA = "0123456789abcdef0123456789abcdef01234567";
 const PRD = "# PRD — Demo\n\nText with unicode: 任务 🌳\n";
 const byName = (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// go build -o uses the name as given, and Windows executes only through an
+// extension.
+const exe = process.platform === "win32" ? ".exe" : "";
 
 function write(file, content) {
   mkdirSync(path.dirname(file), { recursive: true });
@@ -39,7 +42,7 @@ const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
 async function buildBonsai(t) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "bonsai-openchamber-bin-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const real = path.join(dir, "real", "bonsai");
+  const real = path.join(dir, "real", `bonsai${exe}`);
   await new Promise((resolve, reject) => {
     execFile("go", ["build", "-o", real, "./cmd/bonsai"], { cwd: repo }, (error, _out, stderr) => {
       if (error) reject(new Error(stderr || error.message));
@@ -96,7 +99,7 @@ func main() {
 `,
   );
   await new Promise((resolve, reject) => {
-    execFile("go", ["build", "-o", path.join(binDir, "bonsai"), "wrapper.go"], { cwd: dir }, (error, _out, stderr) => {
+    execFile("go", ["build", "-o", path.join(binDir, `bonsai${exe}`), "wrapper.go"], { cwd: dir }, (error, _out, stderr) => {
       if (error) reject(new Error(stderr || error.message));
       else resolve();
     });

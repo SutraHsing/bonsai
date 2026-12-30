@@ -17,13 +17,17 @@ const repo = path.dirname(path.dirname(extension)); // extensions/zcode → the 
 const server = path.join(extension, "bonsai", "server.mjs");
 const READ_TIMEOUT = 5000;
 
+// go build -o uses the name as given, and Windows executes only through an
+// extension.
+const exe = process.platform === "win32" ? ".exe" : "";
+
 // Builds the bonsai binary from this repository into a fresh directory, so
 // the test runs the current code rather than whatever an installed bonsai
 // happens to be.
 async function buildBinary(t) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "bonsai-zcode-bin-"));
   await new Promise((resolve, reject) => {
-    execFile("go", ["build", "-o", path.join(dir, "bonsai"), "./cmd/bonsai"], { cwd: repo }, (error, _out, stderr) => {
+    execFile("go", ["build", "-o", path.join(dir, `bonsai${exe}`), "./cmd/bonsai"], { cwd: repo }, (error, _out, stderr) => {
       if (error) reject(new Error(stderr || error.message));
       else resolve();
     });
