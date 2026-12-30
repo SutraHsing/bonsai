@@ -18,7 +18,7 @@ With no bound session (or a stale binding), the Task card shows a `/bonsai-start
 Requires ZCode and the `bonsai` command on your PATH: the plugin's server runs `bonsai mcp` to read the project.
 
 1. Open **Plugin Marketplace → Add → Add Plugin Marketplace** and add the absolute path of this directory (`extensions/zcode`).
-2. In **Personal**, open the `bonsai-plugins` marketplace, select the **Bonsai** plugin, and click **Install**.
+2. In **Personal**, open the `bonsai-plugins` marketplace, select the **Bonsai** plugin (named `bonsai`), and click **Install**.
 3. Open a project that has `.bonsai`, start a session, bind it with `/bonsai-start`, and open the **Bonsai** panel.
 
 ## Update
@@ -27,7 +27,8 @@ After this directory changes, refresh the `bonsai-plugins` marketplace in **Mark
 
 ## Development
 
-Needs Node 20 or later and npm.
+Needs Node 20 or later, npm, and Go 1.25 or later: the launcher test builds the
+`bonsai` binary to start through `server.mjs`.
 
 ```sh
 npm ci
