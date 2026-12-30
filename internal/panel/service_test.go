@@ -305,7 +305,7 @@ func TestServiceResourcesRead(t *testing.T) {
 	h.send(`{"jsonrpc":"2.0","id":3,"method":"resources/read","params":{"uri":"ui://bonsai/state"}}`)
 	m = h.recv(t, time.Second)
 	state := m["result"].(map[string]any)["contents"].([]any)[0].(map[string]any)
-	if state["mimeType"] != docMIME {
+	if state["mimeType"] != stateMIME {
 		t.Errorf("state mimeType = %v", state["mimeType"])
 	}
 	if _, has := state["_meta"]; has {

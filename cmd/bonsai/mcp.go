@@ -16,8 +16,7 @@ Serves the Bonsai panels over MCP on stdio: the session task snapshot, the
 task docs, and change notifications. Run by the panel hosts, not by hand.`
 
 // runMCP is the panel hosts' entry: an MCP server on stdio for one project
-// directory. Everything ends in exit 0 — stdin's end, a signal, a closed
-// stdout — since a panel that stops being watched has nothing to report.
+// directory. It ends in exit 0 on stdin's end, a signal, or a closed stdout.
 func runMCP(args []string) error {
 	return runMCPWith(args, os.Stdin, os.Stdout)
 }

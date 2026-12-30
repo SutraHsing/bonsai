@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"cmp"
 	"encoding/json"
 	"io"
 	"os"
@@ -12,7 +13,7 @@ import (
 )
 
 // The resources the server offers: the page the ZCode plugin shows, and the
-// revision counter its poll watches.
+// state resource, whose updates tell a subscribed page to fetch the state again.
 const (
 	resourcePanel = "ui://bonsai/panel.html"
 	resourceState = "ui://bonsai/state"
@@ -22,9 +23,8 @@ const (
 // the resource as a panel page (mcp-apps).
 const panelMIME = "text/html;profile=mcp-app"
 
-// docMIME and the tool descriptions are protocol furniture, spelled as the
-// hosts expect them.
-const docMIME = "application/json"
+// stateMIME is the state resource's type: its text is a JSON object.
+const stateMIME = "application/json"
 
 // Service is one project directory's panel server: it builds the snapshot,
 // reads the task docs, serves the page file, and runs the change detector for
@@ -157,10 +157,7 @@ func (p *callParams) sessionID() string {
 	if p.Meta == nil {
 		return ""
 	}
-	if p.Meta.RootSessionID != "" {
-		return p.Meta.RootSessionID
-	}
-	return p.Meta.SessionID
+	return cmp.Or(p.Meta.RootSessionID, p.Meta.SessionID)
 }
 
 // contentBlock is one block of a tool result's content.
@@ -175,7 +172,7 @@ type contentBlock struct {
 type toolResult struct {
 	Content           []contentBlock `json:"content"`
 	StructuredContent any            `json:"structuredContent,omitempty"`
-	IsError           bool           `json:"isError,omitempty"`
+	IsError           bool           `json:"isError,omitzero"`
 }
 
 // docPayload is a successful bonsai_doc's structured content.
@@ -268,17 +265,15 @@ func (s *Service) readDoc(taskDir, name string) (path, content, code string) {
 	return artifactPath(taskDir, name), content, ""
 }
 
-// The doc size ceiling, as the old readArtifact had it: 2,000,000 UTF-16
-// units, three bytes a unit at most.
+// The doc size ceiling: a doc past maxDocBytes is refused unread; under it,
+// the units are counted.
 const (
 	maxDocUnits = 2_000_000
 	maxDocBytes = 3 * maxDocUnits
 )
 
 // utf16Units counts content the way a JavaScript string's length does — UTF-16
-// code units, two for an astral code point, one for the rest. A lone
-// surrogate, which UTF-8 decoding yields one per encoded half, is one unit
-// here as it is there.
+// code units, two for an astral code point, one for the rest.
 func utf16Units(content string) int {
 	units := 0
 	for _, r := range content {
@@ -306,7 +301,7 @@ type resourcesResult struct {
 func (s *Service) resourcesList(json.RawMessage) (any, *mcp.Error) {
 	return resourcesResult{Resources: []resourceEntry{
 		{URI: resourcePanel, Name: "panel", MimeType: panelMIME},
-		{URI: resourceState, Name: "state", MimeType: docMIME},
+		{URI: resourceState, Name: "state", MimeType: stateMIME},
 	}}, nil
 }
 
@@ -318,8 +313,8 @@ func (s *Service) resourceTemplates(json.RawMessage) (any, *mcp.Error) {
 	return templatesResult{ResourceTemplates: []resourceEntry{}}, nil
 }
 
-// stateResource is ui://bonsai/state's content: the revision the page polls
-// to tell a change it was notified of from one it slept through.
+// stateResource is ui://bonsai/state's content: the revision, which rises with
+// each detected change.
 type stateResource struct {
 	Revision int64 `json:"revision"`
 }
@@ -377,7 +372,7 @@ func (s *Service) resourcesRead(params json.RawMessage) (any, *mcp.Error) {
 		if err != nil {
 			return nil, &mcp.Error{Code: mcp.CodeInternalError, Message: "internal error"}
 		}
-		return readResult{Contents: []contentEntry{{URI: p.URI, MimeType: docMIME, Text: string(text)}}}, nil
+		return readResult{Contents: []contentEntry{{URI: p.URI, MimeType: stateMIME, Text: string(text)}}}, nil
 	default:
 		return nil, &mcp.Error{Code: mcp.CodeResourceMissing, Message: "unknown resource " + p.URI}
 	}

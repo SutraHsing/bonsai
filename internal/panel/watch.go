@@ -16,7 +16,7 @@ import (
 
 // watchInterval is how often the fingerprint is compared while subscribers
 // listen: slow enough to cost nothing (a round is a few dozen stats), fast
-// enough that a panel lags by at most half a second.
+// enough that a panel lags by at most one interval.
 const watchInterval = 500 * time.Millisecond
 
 // watcher polls the fingerprint for the state resource's subscribers, and
@@ -39,7 +39,7 @@ func newWatcher(directory string) *watcher {
 // Start begins polling. The first fingerprint is the baseline, taken here so
 // a subscriber that changes a file right after its subscribe reply can rely
 // on the watch being live; a difference later bumps the revision and
-// notifies. Starting twice keeps the first poll running.
+// notifies.
 func (w *watcher) Start() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -85,19 +85,20 @@ func (w *watcher) Stop() {
 }
 
 // Revision is the state resource's counter: one more with each detected
-// change, so a page can tell the change it was notified of from one it slept
-// through.
+// change.
 func (w *watcher) Revision() int64 {
 	return w.revision.Load()
 }
 
-// fingerprint hashes what the snapshot reads: the project root marker, the
-// tasks directory's entries (the archive excepted), the four files the
-// snapshot reads in each entry, and the sessions directory's regular files —
-// path, size, and modification time, sorted by path. A fingerprint changes
-// when the snapshot's answer would; a task directory's other files do not
-// move it. Modification-time precision is the file system's — fine enough on
-// APFS and ext4 that only two advances inside one nanosecond are missed.
+// fingerprint hashes what the snapshot reads: the project root (or its
+// absence), the tasks directory's entries (the archive excepted), the four
+// files the snapshot reads in each entry, and the sessions directory's
+// regular files — path, size, and modification time, sorted by path. A
+// fingerprint changes when the snapshot's answer would; a task directory's
+// other files do not move it. Modification-time precision is the file
+// system's: a change is missed only when a file's size and time both match
+// the baseline, which takes two writes inside one modification-time unit
+// with the baseline taken between them.
 func (w *watcher) fingerprint() string {
 	var lines []string
 	root, err := task.FindRootFrom(w.dir)

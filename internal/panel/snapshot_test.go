@@ -2,12 +2,15 @@ package panel
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/SutraHsing/bonsai/internal/task"
 )
 
 // The snapshot over a real .bonsai tree: the JSON contract's shape, the
@@ -333,6 +336,29 @@ func TestSnapshotUnknownStatus(t *testing.T) {
 	}
 }
 
+// The skill the snapshot names is the one the session hook's line names: both
+// read internal/task's one table, for every status a session may be bound in.
+func TestSnapshotSkillIsPhaseSkill(t *testing.T) {
+	for _, status := range stages[:4] {
+		root := writeProject(t, map[string]string{
+			".bonsai/tasks/demo/task.json":            fmt.Sprintf(`{"status":%q}`, status),
+			".bonsai/.runtime/sessions/zcode-s1.json": `{"task":"demo"}`,
+		})
+		s := snapshot(root, "s1")
+		want, ok := task.PhaseSkill(status)
+		if !ok || s.Task == nil || s.Task.Skill != want {
+			got := "<no bound task>"
+			if s.Task != nil {
+				got = s.Task.Skill
+			}
+			t.Errorf("status %q: skill = %q, want %q, the table's", status, got, want)
+		}
+	}
+	if _, ok := task.PhaseSkill("weird"); ok {
+		t.Error("an unknown status has a phase skill")
+	}
+}
+
 func TestSnapshotFinishedTaskNotListed(t *testing.T) {
 	root := writeProject(t, map[string]string{
 		".bonsai/tasks/demo/task.json":            `{"status":"coding","title":"Demo"}`,
@@ -347,6 +373,27 @@ func TestSnapshotFinishedTaskNotListed(t *testing.T) {
 		if item.Dir == "done" {
 			t.Errorf("finished task listed: %+v", item)
 		}
+	}
+}
+
+// A directory under sessions/ that carries a record's name is not a record:
+// the grouping offers regular files only, and a session whose only record
+// would be that directory is bound to nothing.
+func TestSnapshotIgnoresRecordNamedDirectory(t *testing.T) {
+	root := writeProject(t, map[string]string{
+		".bonsai/tasks/demo/task.json":                 `{"status":"coding","title":"Demo"}`,
+		".bonsai/.runtime/sessions/zcode-s1.json":      `{"task":"demo"}`,
+		".bonsai/.runtime/sessions/zcode-s9.json/keep": "",
+	})
+	if s := snapshot(root, "s9"); s.Binding != nil {
+		t.Errorf("a directory named like a record bound s9: %+v", s.Binding)
+	}
+	s := snapshot(root, "s1")
+	if len(s.Tasks) != 1 || len(s.Tasks[0].Platforms) != 1 || s.Tasks[0].Platforms[0].Platform != "zcode" {
+		t.Fatalf("tasks = %+v, want demo with one zcode group", s.Tasks)
+	}
+	if sessions := s.Tasks[0].Platforms[0].Sessions; len(sessions) != 1 || sessions[0].ID != "s1" {
+		t.Errorf("zcode sessions = %+v, want s1 alone", sessions)
 	}
 }
 

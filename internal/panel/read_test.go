@@ -7,9 +7,8 @@ import (
 	"testing"
 )
 
-// extensions/openchamber/test/state.test.mjs's cases, ported one for one: the
-// pure rules, over in-memory records and tasks, with the reads counted so a
-// test can tell what was never looked at.
+// The pure rules over in-memory records and tasks, with the reads counted so
+// a test can tell what was never looked at.
 
 // fixture is records by file name and tasks by directory, with the reads
 // recorded.

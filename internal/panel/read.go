@@ -1,8 +1,5 @@
 // Reading .bonsai: session ids, binding records and the platforms they name,
-// task directories, the lifecycle's five stages, and the task docs. The rules
-// are extensions/openchamber's state.js, ported one for one, and so are
-// state.js's test cases — they are the reviewed rules, and this is their one
-// Go reading.
+// task directories, the lifecycle's five stages, and the task docs.
 //
 // Everything here is read-only. Unlike internal/task's own lookup, a stale or
 // broken binding record stays on disk — the panel is a viewer, not a
@@ -11,6 +8,7 @@ package panel
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -32,9 +30,6 @@ var stages = []string{
 	task.StatusFinishing,
 	task.StatusFinished,
 }
-
-// statusFinished is the one state a task may not be bound to.
-const statusFinished = task.StatusFinished
 
 // platform is one binding record prefix the panel shows, with its display
 // label. The slice is the fixed order the panel shows the platforms in, and
@@ -130,7 +125,7 @@ type parsedTask struct {
 // unbinds a session from it as it archives the task; a record still naming it
 // is stale.
 func isUnfinished(t *parsedTask) bool {
-	return t != nil && t.status != statusFinished
+	return t != nil && t.status != task.StatusFinished
 }
 
 // isObject reports whether text decodes from a JSON object: Go's decoder
@@ -199,8 +194,9 @@ func parseTask(text string) (parsedTask, bool) {
 	return t, true
 }
 
-// recordReader reads one binding record's text; ok=false when there is none —
-// missing or unreadable is all "nothing here", and no binding fails for one.
+// recordReader reads one binding record's text; ok=false when there is none
+// to read, missing or unreadable alike. A candidate that cannot be read is
+// passed over, and the next one is tried.
 type recordReader func(name string) (text string, ok bool)
 
 // taskReader reads one task directory's parsed task.json; nil when there is
@@ -252,11 +248,7 @@ func groupBindings(names []string, readRecord recordReader, readTask taskReader,
 	}
 	// The ids are resolved in byte order, not in the map's order: the reads a
 	// scan makes should not depend on which way the iteration happens to go.
-	unique := make([]string, 0, len(ids))
-	for id := range ids {
-		unique = append(unique, id)
-	}
-	slices.Sort(unique)
+	unique := slices.Sorted(maps.Keys(ids))
 	byTask := map[string]map[string][]string{}
 	for _, id := range unique {
 		dir, record, ok := resolve(id, readRecord, readTask)
@@ -291,7 +283,7 @@ func groupBindings(names []string, readRecord recordReader, readTask taskReader,
 	return grouped
 }
 
-// readTextFile reads a small text file; ok=false when there is none to read —
+// readTextFile reads a file whole; ok=false when there is none to read —
 // missing, a directory, unreadable. To the snapshot they are all "nothing
 // here": a binding or task that cannot be read is no binding or no task.
 func readTextFile(path string) (string, bool) {
@@ -391,13 +383,12 @@ func shortBase(base string) string {
 	return base
 }
 
-// resolveWorktreePath computes the absolute worktree path the panel copies,
-// extensions/openchamber state.js resolveWorktreePath's algorithm as it
-// stands: an absolute worktree stays as it is, whatever the operating system
-// would say; a relative one is resolved against the project root and
-// normalized; an empty one is the project root itself, where the main
-// checkout lives. The result's separator follows the directory's spelling,
-// not the operating system's.
+// resolveWorktreePath computes the absolute worktree path the panel copies:
+// an empty worktree is the project root itself, where the main checkout
+// lives; an absolute one stays as it is, whatever the operating system would
+// say; a relative one is resolved against the project root and normalized.
+// The result's separator follows the directory's spelling, not the operating
+// system's.
 func resolveWorktreePath(directory, worktree string) string {
 	root, value := directory, worktree
 	if value == "" {
@@ -428,7 +419,7 @@ func resolveWorktreePath(directory, worktree string) string {
 		prefix, rest = "/", combined[1:]
 	}
 	var segments []string
-	for _, segment := range strings.Split(rest, "/") {
+	for segment := range strings.SplitSeq(rest, "/") {
 		switch {
 		case segment == "" || segment == ".":
 		case segment == "..":
@@ -480,7 +471,7 @@ func drivePrefix(path string) (string, bool) {
 }
 
 // uncPrefix returns path's "//host/share/" opening, ok=false when there is
-// none — both slashes the reference requires, the trailing one optional.
+// none: host and share must both be there, each closed by a slash.
 func uncPrefix(path string) (string, bool) {
 	if !strings.HasPrefix(path, "//") {
 		return "", false
