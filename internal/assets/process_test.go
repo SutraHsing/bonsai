@@ -12,18 +12,13 @@ const (
 	docReviewer   = "bonsai-doc-reviewer" // the read-only second reader bonsai-plan dispatches
 	readOnlyRule  = "Change nothing"      // what the doc reviewer's definition must say of itself
 	processFormat = "Process: coder: <"   // how prd.md's first line begins
-	readableSkill = "readable-code"       // the skill the coder and the reviewer each invoke
 )
-
-// skillAgents are the agent definitions that must name readableSkill.
-var skillAgents = []string{"bonsai-coder", "bonsai-reviewer"}
 
 // processContract lists the ways the assets under fsys still disagree with the
 // process-line contract; a clean set returns nil. Checked in order: the doc
 // reviewer's definition says it changes nothing; bonsai-plan spells out the
 // process line; bonsai-plan dispatches the doc reviewer before its first
-// `bonsai task advance`; the coder's and the reviewer's definitions name the
-// readable-code skill. The literals are all a test can see — behavior is
+// `bonsai task advance`. The literals are all a test can see — behavior is
 // review's to hold.
 func processContract(fsys fs.FS) []string {
 	var problems []string
@@ -35,11 +30,6 @@ func processContract(fsys fs.FS) []string {
 	}
 	if p := docReviewBeforeAdvance(fsys); p != "" {
 		problems = append(problems, p)
-	}
-	for _, agent := range skillAgents {
-		if p := lacks(fsys, agentPath(agent), readableSkill); p != "" {
-			problems = append(problems, p)
-		}
 	}
 	return problems
 }
@@ -81,22 +71,6 @@ func TestProcessContract(t *testing.T) {
 		})
 	})
 
-	t.Run("coder definition leaves the skill out", func(t *testing.T) {
-		set := processCleanSet()
-		set[agentPath(skillAgents[0])] = mapFile("- write the code.\n")
-		wantProcessProblems(t, set, []string{
-			agentPath(skillAgents[0]) + ": no " + readableSkill,
-		})
-	})
-
-	t.Run("reviewer definition leaves the skill out", func(t *testing.T) {
-		set := processCleanSet()
-		set[agentPath(skillAgents[1])] = mapFile("- audit the diff.\n")
-		wantProcessProblems(t, set, []string{
-			agentPath(skillAgents[1]) + ": no " + readableSkill,
-		})
-	})
-
 	t.Run("plan skill omits the process line", func(t *testing.T) {
 		set := processCleanSet()
 		set[skillPath("bonsai-plan")] = mapFile("5. dispatch the `" + docReviewer + "`.\n7. only on approval run `" + advanceCmd + "`.\n")
@@ -116,17 +90,12 @@ func TestProcessContract(t *testing.T) {
 
 // processCleanSet is an asset set that satisfies processContract: bonsai-plan
 // with the process line spelled out and the doc reviewer dispatched ahead of
-// its advance, the doc reviewer's definition saying it changes nothing, and
-// the coder's and the reviewer's definitions naming the skill.
+// its advance, and the doc reviewer's definition saying it changes nothing.
 func processCleanSet() fstest.MapFS {
-	set := fstest.MapFS{
+	return fstest.MapFS{
 		skillPath("bonsai-plan"): mapFile("## The process line\n\nfirst line: `" + processFormat + " · doc-reviewer: dispatch`.\n5. dispatch the `" + docReviewer + "`.\n7. only on approval run `" + advanceCmd + "`.\n"),
 		agentPath(docReviewer):   mapFile("- " + readOnlyRule + ": no file written.\n"),
 	}
-	for _, agent := range skillAgents {
-		set[agentPath(agent)] = mapFile("- invoke the `" + readableSkill + "` skill.\n")
-	}
-	return set
 }
 
 // wantProcessProblems fails unless processContract reports exactly want.

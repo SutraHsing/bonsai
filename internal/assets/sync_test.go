@@ -183,6 +183,36 @@ func TestEveryCanonicalAssetIsEmbedded(t *testing.T) {
 	}
 }
 
+// TestStarterMatchesCanonicalSkill fails when starter/ and the repository's
+// copy of StarterSkill differ in their file sets or contents.
+func TestStarterMatchesCanonicalSkill(t *testing.T) {
+	embedded, err := fs.Sub(starter, "starter/"+StarterSkill)
+	if err != nil {
+		t.Fatal(err)
+	}
+	canonical := os.DirFS(filepath.Join(repoRoot(t), filepath.FromSlash(StarterSkill)))
+	if got, want := readFiles(t, embedded), readFiles(t, canonical); !maps.Equal(got, want) {
+		t.Errorf("starter/%s differs from the canonical root copy; run go generate ./internal/assets", StarterSkill)
+	}
+}
+
+func readFiles(t *testing.T, fsys fs.FS) map[string]string {
+	t.Helper()
+	files := map[string]string{}
+	err := fs.WalkDir(fsys, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := fs.ReadFile(fsys, path)
+		files[path] = string(data)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
 // TestSkillDistributed covers the frontmatter-only reading of DistributeTag:
 // the tag counts only inside a closed frontmatter block.
 func TestSkillDistributed(t *testing.T) {

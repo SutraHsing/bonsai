@@ -31,13 +31,16 @@ type Result struct {
 	HookNotes      []string   // what to tell the user about the global hook switch in a hook config, one line each
 	Platforms      []Platform // platforms installed (Init: selected; Update: effective)
 	MCodeAgentsDir string     // <dataDir>/agents when this pass wrote MCode custom agents; empty otherwise
+	StarterFiles   []string   // files of StarterSkill written (Init only)
+	SkillsAdded    bool       // whether SkillsBlock was written into AGENTS.md (Init only)
 }
 
 // Init installs the workflow assets into dir, the target project root.
 // There is deliberately no upward search for .bonsai — init is the command
 // that establishes it here (task.FindRoot is the opposite).
 //
-// Writing order: .bonsai/tasks/, asset files, symlinks, AGENTS.md, CLAUDE.md,
+// Writing order: .bonsai/tasks/, asset files, symlinks, StarterSkill and its
+// link, AGENTS.md (harness block, then SkillsBlock), CLAUDE.md,
 // the SessionStart hook entries in the selected platforms' configs
 // (.claude/settings.json, .zcode/config.json, .minimax/hooks.json), and
 // assets.json last so the manifest describes a fully written tree. OpenCode's
@@ -123,7 +126,21 @@ func Init(dir, version string, platforms []Platform) (Result, error) {
 		res.Links = links
 	}
 
+	if res.StarterFiles, err = writeStarterSkill(dir); err != nil {
+		return res, err
+	}
+	if hasPlatform(platforms, PlatformClaude) {
+		links, err := linkStarterSkill(dir)
+		if err != nil {
+			return res, err
+		}
+		res.Links = append(res.Links, links...)
+	}
+
 	if res.Agents, err = applyHarnessBlock(dir); err != nil {
+		return res, err
+	}
+	if res.SkillsAdded, err = addSkillsBlock(dir); err != nil {
 		return res, err
 	}
 	if hasPlatform(platforms, PlatformClaude) {

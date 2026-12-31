@@ -1,7 +1,6 @@
 ---
 name: readable-code
 description: Writing and judging code comments, and deciding what belongs in a comment, in a directory's AGENTS.md or in the project's documents. Use when writing or changing code, when writing a comment or judging one, when auditing the comments around a change, and when a reason, a contract or a surprise has to be recorded somewhere.
-bonsai-distribute: true
 ---
 
 # Readable code

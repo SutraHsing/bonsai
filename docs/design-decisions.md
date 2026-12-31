@@ -30,7 +30,15 @@
 - The codebase is the source of truth. A comment is updated by hand when the code changes, so it can drift from what it describes. Code that explains itself is therefore preferred over a comment that explains it: before such a comment is written, the code is changed, by a name, a type or a move, until it says the thing itself.
 - What the code cannot show is the reason: why it is this way, what was set aside, a constraint or a dependency that is defined elsewhere. That is written beside the code it is about, in the same edit, and only when a reader without the task's context would otherwise be misled.
 - The reasons behind a task are in its task docs and stay there when it is archived. The project's documents do not follow individual tasks; they change when the design or the architecture changes, and a task touches them when its change makes a statement in them false.
-- The reviewer reads the task docs together with the diff, so it is the one that checks the three places above. It writes a reason only where the task docs state it and the code cannot show it; a question the docs leave open it reports, because it did not take part in the discussion.
+- The reviewer reads the task docs together with the diff. It writes a reason only where the task docs state it and the code cannot show it; a question the docs leave open it reports, because it did not take part in the discussion.
+
+## Why principle skills are named in AGENTS.md
+
+- The workflow skills hold the process and the task docs. How to write code and documents is a separate choice that differs between projects and people, so those skills are named by the project.
+- `bonsai init` writes a default list and the one skill it names, so a new install works without setup. Both are written once and then belong to the project: a skill that `update` managed could not be removed without a conflict at every update.
+- `AGENTS.md` carries the names because the main session and every subagent already read it, the same way a project states its verification command and its branch convention.
+- Set aside: a Bonsai config file, which adds a format and code to read it for what one line of prose says; and a pointer written into each step that could use a skill, which is more places to keep in step.
+- The workflow keeps no short version of a principle skill's rules: an instruction is written in one place.
 
 ## Why one entry point and one hook line
 

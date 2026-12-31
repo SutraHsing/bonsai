@@ -6,9 +6,9 @@
 // when mcode is deselected.
 //
 // The canonical copies live at the repository root — the only place they
-// are edited. SyncedDirs and SyncedFiles name them, along with the harness
-// block of AGENTS.md. The copies under tree/ (and harness.md) are synced
-// from the root by
+// are edited. SyncedDirs, SyncedFiles and StarterSkill name them, along with
+// the harness block of AGENTS.md. The copies under tree/ and starter/ (and
+// harness.md) are synced from the root by
 //
 //	go generate ./internal/assets
 //
@@ -81,11 +81,10 @@ func SkillDistributed(skillMD []byte) bool {
 
 // SyncedFiles are repository-root files that sync copies into tree/ at a
 // different path: the root path is the key, the install path the value. init
-// installs the license notices into .bonsai/, so a project that commits that
-// directory carries them.
+// installs the license into .bonsai/, so a project that commits that
+// directory carries it.
 var SyncedFiles = map[string]string{
-	"LICENSE":                 ".bonsai/LICENSE",
-	"THIRD_PARTY_LICENSES.md": ".bonsai/THIRD_PARTY_LICENSES.md",
+	"LICENSE": ".bonsai/LICENSE",
 }
 
 // OpenCodePlugin is the OpenCode 2 plugin that runs the SessionStart hook —
@@ -157,15 +156,25 @@ func HarnessBlock() string { return harness }
 // so a CRLF-converted file still reads as marked and reruns stay idempotent.
 func HarnessSegment(agentsMD []byte) (string, bool) {
 	lines := strings.Split(string(agentsMD), "\n")
+	if i := unfencedLine(lines, HarnessMarker); i >= 0 {
+		return strings.Join(lines[i:], "\n"), true
+	}
+	return "", false
+}
+
+// unfencedLine returns the index of the first line equal to want outside a
+// fenced code block, a trailing carriage return aside, or -1.
+func unfencedLine(lines []string, want string) int {
 	fenced := false
 	for i, line := range lines {
-		if strings.HasPrefix(strings.TrimSuffix(line, "\r"), "```") {
+		line = strings.TrimSuffix(line, "\r")
+		if strings.HasPrefix(line, "```") {
 			fenced = !fenced
 			continue
 		}
-		if !fenced && strings.TrimSuffix(line, "\r") == HarnessMarker {
-			return strings.Join(lines[i:], "\n"), true
+		if !fenced && line == want {
+			return i
 		}
 	}
-	return "", false
+	return -1
 }

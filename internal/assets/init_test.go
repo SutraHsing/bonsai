@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -17,7 +18,7 @@ import (
 )
 
 // wantSkills is the shipped skill set.
-var wantSkills = []string{"bonsai-code", "bonsai-finish", "bonsai-plan", "bonsai-review", "bonsai-start", "readable-code", "writing-for-agents"}
+var wantSkills = []string{"bonsai-code", "bonsai-finish", "bonsai-plan", "bonsai-review", "bonsai-start"}
 
 func loadManifest(t *testing.T, dir string) manifest {
 	t.Helper()
@@ -197,10 +198,11 @@ func TestInitFreshProject(t *testing.T) {
 		t.Errorf("the project root should have no .minimax/agents, lstat err = %v", err)
 	}
 
-	if len(res.Links) != len(wantSkills) {
-		t.Fatalf("%d skill links, want %d", len(res.Links), len(wantSkills))
+	linked := append(slices.Clone(wantSkills), "readable-code")
+	if len(res.Links) != len(linked) {
+		t.Fatalf("%d skill links, want %d", len(res.Links), len(linked))
 	}
-	for _, name := range wantSkills {
+	for _, name := range linked {
 		rel := ".claude/skills/" + name
 		if want := "../../.agents/skills/" + name; readLink(t, dir, rel) != want {
 			t.Errorf("%s -> %q, want %q", rel, readLink(t, dir, rel), want)
@@ -218,8 +220,8 @@ func TestInitFreshProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(data) != HarnessBlock() {
-		t.Error("AGENTS.md should hold exactly the harness block when created")
+	if string(data) != SkillsBlock+"\n"+HarnessBlock() {
+		t.Error("AGENTS.md should hold exactly the skills block and the harness block when created")
 	}
 	if res.Agents != "created" {
 		t.Errorf("Agents = %q, want created", res.Agents)
@@ -281,24 +283,30 @@ func TestInitPlatformSubset(t *testing.T) {
 	}
 }
 
-// TestInitAgentsMD covers AC 3: the three states of a pre-existing
-// AGENTS.md, with non-bonsai content preserved verbatim.
+// TestInitAgentsMD covers the states of a pre-existing AGENTS.md: the harness
+// block is applied, the skills block goes right above it unless the user's part
+// already has the heading, and the user's content is preserved.
 func TestInitAgentsMD(t *testing.T) {
+	block := SkillsBlock + "\n"
 	tests := []struct {
 		name   string
 		absent bool
 		before string
 		want   string
 		action string
+		added  bool
 	}{
-		{"missing", true, "", HarnessBlock(), "created"},
-		{"without marker", false, "# Mine\n\nguide text\n", "# Mine\n\nguide text\n\n" + HarnessBlock(), "appended"},
-		{"without marker or trailing newline", false, "# Mine", "# Mine\n\n" + HarnessBlock(), "appended"},
-		{"empty file", false, "", HarnessBlock(), "appended"},
-		{"already marked", false, "# Mine\n\n" + HarnessBlock(), "# Mine\n\n" + HarnessBlock(), "unchanged"},
-		{"marked with custom block text", false, "# Mine\n\n" + HarnessMarker + "\ncustom harness text\n", "# Mine\n\n" + HarnessMarker + "\ncustom harness text\n", "unchanged"},
-		{"marker inside code fence", false, "# Mine\n\n```\n" + HarnessMarker + "\n```\n", "# Mine\n\n```\n" + HarnessMarker + "\n```\n\n" + HarnessBlock(), "appended"},
-		{"crlf-converted marker stays put", false, "# Mine\n\n" + HarnessMarker + "\r\ncustom\r\n", "# Mine\n\n" + HarnessMarker + "\r\ncustom\r\n", "unchanged"},
+		{"missing", true, "", block + HarnessBlock(), "created", true},
+		{"without marker", false, "# Mine\n\nguide text\n", "# Mine\n\nguide text\n\n" + block + HarnessBlock(), "appended", true},
+		{"without marker or trailing newline", false, "# Mine", "# Mine\n\n" + block + HarnessBlock(), "appended", true},
+		{"empty file", false, "", block + HarnessBlock(), "appended", true},
+		{"already marked", false, "# Mine\n\n" + HarnessBlock(), "# Mine\n\n" + block + HarnessBlock(), "unchanged", true},
+		{"marked with custom block text", false, "# Mine\n\n" + HarnessMarker + "\ncustom harness text\n", "# Mine\n\n" + block + HarnessMarker + "\ncustom harness text\n", "unchanged", true},
+		{"marker inside code fence", false, "# Mine\n\n```\n" + HarnessMarker + "\n```\n", "# Mine\n\n```\n" + HarnessMarker + "\n```\n\n" + block + HarnessBlock(), "appended", true},
+		{"crlf-converted marker stays put", false, "# Mine\r\n\r\n" + HarnessMarker + "\r\ncustom\r\n", "# Mine\n\n" + block + HarnessMarker + "\r\ncustom\r\n", "unchanged", true},
+		{"heading inside code fence", false, "```\n## Skills\n```\n", "```\n## Skills\n```\n\n" + block + HarnessBlock(), "appended", true},
+		{"own skills heading", false, "## Skills\n\n- mine\n\n" + HarnessBlock(), "## Skills\n\n- mine\n\n" + HarnessBlock(), "unchanged", false},
+		{"own skills heading, no marker", false, "## Skills\r\n\r\n- mine\n", "## Skills\r\n\r\n- mine\n\n" + HarnessBlock(), "appended", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -314,8 +322,8 @@ func TestInitAgentsMD(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Init: %v", err)
 			}
-			if res.Agents != tt.action {
-				t.Errorf("Agents = %q, want %q", res.Agents, tt.action)
+			if res.Agents != tt.action || res.SkillsAdded != tt.added {
+				t.Errorf("Agents = %q, SkillsAdded = %v; want %q, %v", res.Agents, res.SkillsAdded, tt.action, tt.added)
 			}
 			data, err := os.ReadFile(path)
 			if err != nil {
@@ -325,6 +333,77 @@ func TestInitAgentsMD(t *testing.T) {
 				t.Errorf("AGENTS.md =\n%q\nwant\n%q", data, tt.want)
 			}
 		})
+	}
+}
+
+// TestInitStarterSkillIsTheUsers covers the one-time write: the starter skill
+// is left out of the manifest, and Update brings back neither it nor the skills
+// block once the user removed them.
+func TestInitStarterSkillIsTheUsers(t *testing.T) {
+	dir := t.TempDir()
+	res, err := Init(dir, "vtest", []Platform{PlatformClaude})
+	if err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	if want := []string{StarterSkill + "/SKILL.md"}; !slices.Equal(res.StarterFiles, want) {
+		t.Errorf("StarterFiles = %v, want %v", res.StarterFiles, want)
+	}
+	for _, f := range loadManifest(t, dir).Files {
+		if strings.HasPrefix(f.Path, StarterSkill+"/") {
+			t.Errorf("manifest lists %s", f.Path)
+		}
+	}
+
+	if err := os.RemoveAll(filepath.Join(dir, filepath.FromSlash(StarterSkill))); err != nil {
+		t.Fatal(err)
+	}
+	writeDisk(t, dir, "AGENTS.md", HarnessBlock())
+	files, err := Manifest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated, err := Update(dir, "v2", FS(), files, HarnessBlock(), false, nil)
+	if err != nil || len(updated.Conflicts) != 0 {
+		t.Fatalf("Update: %v, conflicts %v", err, updated.Conflicts)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(StarterSkill))); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("Update brought back %s, lstat err = %v", StarterSkill, err)
+	}
+	if got := readDisk(t, dir, "AGENTS.md"); got != HarnessBlock() {
+		t.Errorf("AGENTS.md = %q, want the harness block alone", got)
+	}
+}
+
+// TestInitKeepsExistingStarterSkill covers a skill the user already has at
+// StarterSkill: none of its files is written, and Claude still gets the link.
+func TestInitKeepsExistingStarterSkill(t *testing.T) {
+	dir := t.TempDir()
+	writeDisk(t, dir, StarterSkill+"/SKILL.md", "mine\n")
+	res, err := Init(dir, "vtest", []Platform{PlatformClaude})
+	if err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	if len(res.StarterFiles) != 0 {
+		t.Errorf("StarterFiles = %v, want none", res.StarterFiles)
+	}
+	if got := readDisk(t, dir, StarterSkill+"/SKILL.md"); got != "mine\n" {
+		t.Errorf("SKILL.md = %q, want it untouched", got)
+	}
+	if got, want := readLink(t, dir, ".claude/skills/readable-code"), "../../"+StarterSkill; got != want {
+		t.Errorf("link -> %q, want %q", got, want)
+	}
+}
+
+// TestInitKeepsExistingStarterLink covers the user's own entry under
+// .claude/skills at the starter skill's name.
+func TestInitKeepsExistingStarterLink(t *testing.T) {
+	dir := t.TempDir()
+	writeDisk(t, dir, ".claude/skills/readable-code/SKILL.md", "mine\n")
+	if _, err := Init(dir, "vtest", []Platform{PlatformClaude}); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	if got := readDisk(t, dir, ".claude/skills/readable-code/SKILL.md"); got != "mine\n" {
+		t.Errorf("SKILL.md = %q, want it untouched", got)
 	}
 }
 

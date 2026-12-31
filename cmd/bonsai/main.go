@@ -258,10 +258,18 @@ func runInitWith(args []string, stdin io.Reader) error {
 	for _, f := range res.Files {
 		fmt.Println(f.Path)
 	}
+	for _, p := range res.StarterFiles {
+		fmt.Println(p)
+	}
 	for _, l := range res.Links {
 		fmt.Printf("%s -> %s\n", l.Path, l.Target)
 	}
 	fmt.Printf("AGENTS.md: harness block %s\n", res.Agents)
+	if res.SkillsAdded {
+		fmt.Printf("AGENTS.md: %s block added\n", assets.SkillsHeading)
+	} else {
+		fmt.Printf("AGENTS.md: already has a %s heading; not written:\n\n%s\n", assets.SkillsHeading, assets.SkillsBlock)
+	}
 	if res.CLAUDE {
 		fmt.Println("CLAUDE.md -> AGENTS.md")
 	}

@@ -38,6 +38,7 @@ func TestSyncFiltersEmbeddedAgents(t *testing.T) {
 	const filtered = "---\nname: demo\ndescription: Demo agent\n---\n\nBody line.\n"
 
 	writeSyncFixture(t, root, ".claude/agents/demo.md", canonical)
+	writeSyncFixture(t, root, assets.StarterSkill+"/SKILL.md", "starter\n")
 	writeSyncFixture(t, root, "LICENSE", "license\n")
 	writeSyncFixture(t, root, "THIRD_PARTY_LICENSES.md", "third party\n")
 	writeSyncFixture(t, root, "AGENTS.md", "# Mine\n\n"+assets.HarnessMarker+"\nfixture harness\n")

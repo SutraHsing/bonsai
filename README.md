@@ -85,6 +85,26 @@ MiniMax Code.
 
 Restart your agent session and run `/bonsai-start`.
 
+## Skills
+
+`bonsai init` installs the five workflow skills, plus `readable-code` with a
+`## Skills` block in `AGENTS.md` that tells the agent when to use it:
+
+```markdown
+## Skills
+
+- `planning` (`bonsai-plan`), interview skill: `none`
+- `coding` (self-coding or `bonsai-coder`) and `reviewing` (self-check or `bonsai-reviewer`), skills: `readable-code`
+```
+
+The block and `readable-code` are yours: `bonsai update` does not touch them,
+and `bonsai init` leaves an existing `## Skills` section or `readable-code` skill
+as it is.
+Replace `none` with an interview skill such as `grill-me`, add or remove skill
+names, or delete a line. Keep the block above the `# Bonsai Workflow
+Instructions` heading: everything from that heading to the end of the file
+belongs to `bonsai update`.
+
 ## Extensions
 
 Two optional side panels show the Bonsai task the current session is bound to:

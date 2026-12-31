@@ -10,7 +10,7 @@ Phase 1 of the workflow, entered with the session task open in `planning` — wi
 
 1. **Build on the project's verification.** A task verifies its own change on top of the checks the project already has, so its acceptance criteria add only what the change brings. Look for those checks before writing the criteria.
 
-2. **Interview one question at a time.** Each round, ask the one question whose answer lets the most other decisions be made. Write `prd.md` once goal and acceptance criteria are stable, with five parts:
+2. **Interview one question at a time.** Each round, ask the one question whose answer lets the most other decisions be made. Where `AGENTS.md` names an interview skill, ask the way that skill says; what `prd.md` holds, the pause and the approval stay as written here. Write `prd.md` once goal and acceptance criteria are stable, with five parts:
 
    - **Goal.** What the change is for.
    - **Non-goals.** What this task leaves alone.

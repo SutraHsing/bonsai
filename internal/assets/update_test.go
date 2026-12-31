@@ -1034,7 +1034,7 @@ func TestUpdateRemovePlatformModifiedConflict(t *testing.T) {
 }
 
 // writePreLicenseBaseline lays down an install from before the license
-// notices shipped, built from the embedded set: every file outside .bonsai/
+// shipped, built from the embedded set: every file outside .bonsai/
 // is on disk and in the manifest, and AGENTS.md carries the harness block.
 // The manifest records every platform — without a platforms list update
 // reads the install as Claude-only and retires the other platforms' agent
@@ -1067,11 +1067,10 @@ func writePreLicenseBaseline(t *testing.T, dir string) {
 	writeDisk(t, dir, "AGENTS.md", "# Mine\n\n"+HarnessBlock())
 }
 
-// TestUpdateInstallsLicenseNotices covers the upgrade that first ships the
-// license notices: an install from before them gains .bonsai/LICENSE and
-// .bonsai/THIRD_PARTY_LICENSES.md and nothing else moves — no conflicts, no
+// TestUpdateInstallsLicense covers the upgrade that first ships the license:
+// an install from before it gains .bonsai/LICENSE and nothing else moves — no conflicts, no
 // retirements, every recorded platform still in force.
-func TestUpdateInstallsLicenseNotices(t *testing.T) {
+func TestUpdateInstallsLicense(t *testing.T) {
 	isolateMCodeData(t)
 	dir := t.TempDir()
 	writePreLicenseBaseline(t, dir)
@@ -1091,7 +1090,7 @@ func TestUpdateInstallsLicenseNotices(t *testing.T) {
 	if len(res.Conflicts) != 0 || len(res.Removed) != 0 {
 		t.Errorf("Conflicts = %v, Removed = %v; want neither", res.Conflicts, res.Removed)
 	}
-	want := []string{".bonsai/LICENSE", ".bonsai/THIRD_PARTY_LICENSES.md"}
+	want := []string{".bonsai/LICENSE"}
 	if got := filePaths(res.Files); !reflect.DeepEqual(got, want) {
 		t.Errorf("Files = %v, want %v", got, want)
 	}
@@ -1111,8 +1110,7 @@ func TestUpdateInstallsLicenseNotices(t *testing.T) {
 
 // TestUpdateKeepsForeignLicenseFile covers a file the user already keeps at
 // .bonsai/LICENSE, absent from the baseline: not provably bonsai's to
-// overwrite, so update reports the conflict and leaves it alone — while the
-// notice at the other new path, which nothing occupies, is installed.
+// overwrite, so update reports the conflict and leaves it alone.
 func TestUpdateKeepsForeignLicenseFile(t *testing.T) {
 	isolateMCodeData(t)
 	dir := t.TempDir()
@@ -1133,12 +1131,5 @@ func TestUpdateKeepsForeignLicenseFile(t *testing.T) {
 	}
 	if got := readDisk(t, dir, ".bonsai/LICENSE"); got != foreign {
 		t.Errorf("foreign .bonsai/LICENSE = %q, want it untouched", got)
-	}
-	embedded, err := fs.ReadFile(FS(), ".bonsai/THIRD_PARTY_LICENSES.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := readDisk(t, dir, ".bonsai/THIRD_PARTY_LICENSES.md"); got != string(embedded) {
-		t.Errorf(".bonsai/THIRD_PARTY_LICENSES.md = %q, want the embedded copy", got)
 	}
 }

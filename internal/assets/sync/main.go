@@ -1,5 +1,5 @@
 // Command sync regenerates the embedded asset copies in internal/assets
-// (tree/ and harness.md) from the canonical copies at the repository root.
+// (tree/, starter/ and harness.md) from the canonical copies at the repository root.
 // Copies under .claude/agents are filtered to the name and description
 // frontmatter fields, and the platform agent files render from the same
 // filtered definitions. Run it via
@@ -36,11 +36,11 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("synced %d files into internal/assets/tree, harness block into harness.md\n", n)
+	fmt.Printf("synced %d files into internal/assets/tree and starter, harness block into harness.md\n", n)
 	return nil
 }
 
-// syncTree writes internal/assets/tree and harness.md under root from the
+// syncTree writes internal/assets/tree, starter/ and harness.md under root from the
 // canonical copies at root. root is a parameter so tests can run the same
 // generation against a temporary repository fixture.
 func syncTree(root string) (int, error) {
@@ -110,6 +110,12 @@ func syncTree(root string) (int, error) {
 		n++
 	}
 
+	starterFiles, err := syncStarter(root, pkgDir)
+	if err != nil {
+		return 0, err
+	}
+	n += starterFiles
+
 	rendered, err := assets.RenderAgentFiles(os.DirFS(root))
 	if err != nil {
 		return 0, err
@@ -137,6 +143,27 @@ func syncTree(root string) (int, error) {
 		return 0, err
 	}
 	return n, nil
+}
+
+// syncStarter regenerates starter/ under pkgDir from assets.StarterSkill at
+// root and returns how many files it wrote.
+func syncStarter(root, pkgDir string) (int, error) {
+	dst := filepath.Join(pkgDir, "starter")
+	if err := os.RemoveAll(dst); err != nil {
+		return 0, err
+	}
+	skill := filepath.FromSlash(assets.StarterSkill)
+	if err := os.CopyFS(filepath.Join(dst, skill), os.DirFS(filepath.Join(root, skill))); err != nil {
+		return 0, err
+	}
+	n := 0
+	err := filepath.WalkDir(dst, func(_ string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			n++
+		}
+		return err
+	})
+	return n, err
 }
 
 // isAgentCopy reports whether rel is a canonical agent file under
