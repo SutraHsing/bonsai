@@ -1,0 +1,8 @@
+{
+  "status": "finished",
+  "title": "Make the principle skills pluggable through pointers in AGENTS.md",
+  "base": "8cecc5e816e268dadb68cee2c222d7a5467d145e",
+  "branch": "pluggable-skills",
+  "worktree": "../bonsai-worktrees/12-31-pluggable-skills",
+  "finishedAt": "2026-12-31T18:31:07+08:00"
+}
