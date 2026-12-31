@@ -1,6 +1,6 @@
 ---
-name: "bonsai-doc-reviewer"
-description: "Reads one bonsai task's docs before coding is approved and reports the gaps a coder or a reviewer would meet. Dispatched by the bonsai-plan phase skill when the process line puts `doc-reviewer` at `dispatch`; changes nothing."
+name: bonsai-doc-reviewer
+description: Reads one bonsai task's docs before coding is approved and reports the gaps a coder or a reviewer would meet. Dispatched by the bonsai-plan phase skill when the process line puts `doc-reviewer` at `dispatch`; changes nothing.
 color: green
 model: "account:bigmodel-individual-coding-plan/GLM-5.3-Flash"
 thoughtLevel: max
