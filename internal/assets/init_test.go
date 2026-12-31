@@ -304,6 +304,7 @@ func TestInitAgentsMD(t *testing.T) {
 		{"marked with custom block text", false, "# Mine\n\n" + HarnessMarker + "\ncustom harness text\n", "# Mine\n\n" + block + HarnessMarker + "\ncustom harness text\n", "unchanged", true},
 		{"marker inside code fence", false, "# Mine\n\n```\n" + HarnessMarker + "\n```\n", "# Mine\n\n```\n" + HarnessMarker + "\n```\n\n" + block + HarnessBlock(), "appended", true},
 		{"crlf-converted marker stays put", false, "# Mine\r\n\r\n" + HarnessMarker + "\r\ncustom\r\n", "# Mine\n\n" + block + HarnessMarker + "\r\ncustom\r\n", "unchanged", true},
+		{"unclosed code fence", false, "```\n", "```\n\n" + block + HarnessBlock(), "appended", true},
 		{"heading inside code fence", false, "```\n## Skills\n```\n", "```\n## Skills\n```\n\n" + block + HarnessBlock(), "appended", true},
 		{"own skills heading", false, "## Skills\n\n- mine\n\n" + HarnessBlock(), "## Skills\n\n- mine\n\n" + HarnessBlock(), "unchanged", false},
 		{"own skills heading, no marker", false, "## Skills\r\n\r\n- mine\n", "## Skills\r\n\r\n- mine\n\n" + HarnessBlock(), "appended", false},

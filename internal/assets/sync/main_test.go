@@ -40,7 +40,6 @@ func TestSyncFiltersEmbeddedAgents(t *testing.T) {
 	writeSyncFixture(t, root, ".claude/agents/demo.md", canonical)
 	writeSyncFixture(t, root, assets.StarterSkill+"/SKILL.md", "starter\n")
 	writeSyncFixture(t, root, "LICENSE", "license\n")
-	writeSyncFixture(t, root, "THIRD_PARTY_LICENSES.md", "third party\n")
 	writeSyncFixture(t, root, "AGENTS.md", "# Mine\n\n"+assets.HarnessMarker+"\nfixture harness\n")
 	for _, dir := range []string{".agents/skills", ".opencode/plugins", "internal/assets"} {
 		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(dir)), 0o755); err != nil {

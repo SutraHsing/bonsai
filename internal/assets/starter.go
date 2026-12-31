@@ -84,7 +84,9 @@ func addSkillsBlock(dir string) (bool, error) {
 	}
 	harnessBlock, ok := HarnessSegment(data)
 	if !ok {
-		return false, errors.New("AGENTS.md lacks the harness block")
+		// An unclosed code fence in the user's part hides the marker from
+		// HarnessSegment; the block is then the one just appended at the end.
+		harnessBlock = HarnessBlock()
 	}
 	own := strings.TrimSuffix(string(data), harnessBlock)
 	if unfencedLine(strings.Split(own, "\n"), SkillsHeading) >= 0 {

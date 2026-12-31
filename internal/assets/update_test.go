@@ -1068,8 +1068,8 @@ func writePreLicenseBaseline(t *testing.T, dir string) {
 }
 
 // TestUpdateInstallsLicense covers the upgrade that first ships the license:
-// an install from before it gains .bonsai/LICENSE and nothing else moves — no conflicts, no
-// retirements, every recorded platform still in force.
+// an install from before it gains .bonsai/LICENSE and nothing else moves — no
+// conflicts, no retirements, every recorded platform still in force.
 func TestUpdateInstallsLicense(t *testing.T) {
 	isolateMCodeData(t)
 	dir := t.TempDir()
